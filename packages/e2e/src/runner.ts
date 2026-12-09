@@ -5,7 +5,8 @@ import { list as listSelection, type ListOptions, type ListResult } from './run/
 import { runExploration, type ExplorationOptions, type ExplorationResult } from './explore/public-explore.ts';
 
 export { type ListOptions, type ListResult, type ListedPair } from './run/runner.ts';
-export { runSuite as run, type SuiteRunOptions as RunOptions, type RunResult } from './run/public-run.ts';
+export { runSuite as run, runDynamic, type DynamicRun, type DynamicRunOptions, type SuiteRunOptions as RunOptions, type RunResult } from './run/public-run.ts';
+export type { DynamicSubmission, DynamicSubmitOptions } from './run/dynamic-input.ts';
 export { type ExplorationOptions as ExploreOptions, type ExplorationResult as ExploreResult } from './explore/public-explore.ts';
 
 /**

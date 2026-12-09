@@ -157,8 +157,17 @@ export function credentialIn(registry: SecretRegistry, name: string): Credential
       `credential "${name}" is not configured; add it to config.credentials or E2E_USER_* variables`,
     );
   }
+  return credentialHandle(resolved);
+}
+
+/** The handle for one resolved account, for the runner's own code and `credentials.user()`. */
+export function credentialHandle(resolved: {
+  readonly name: string;
+  readonly username: string;
+  readonly password: RegisteredSecret;
+}): Credential {
   return Object.freeze({
-    name,
+    name: resolved.name,
     username: resolved.username,
     password: secretHandle(resolved.password),
     [credentialBrand]: true as const,

@@ -463,6 +463,7 @@ export class ListReporter {
         this.runStarted(event);
         break;
       case 'collected':
+      case 'plan-updated':
         this.collected(event);
         break;
       case 'notice':
@@ -693,8 +694,8 @@ export class ListReporter {
    * done, so its arrival is when the run starts executing and the clock
    * starts: a browser downloaded moments earlier is not on it.
    */
-  private collected(event: RunEventOf<'collected'>): void {
-    this.startedAt = new Date();
+  private collected(event: RunEventOf<'collected' | 'plan-updated'>): void {
+    if (event.type === 'collected') this.startedAt = new Date();
     let total = 0;
     for (const planned of event.files) {
       this.group(planned.file, planned.target).planned = planned.tests;

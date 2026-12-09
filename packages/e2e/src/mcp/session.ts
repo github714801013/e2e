@@ -118,6 +118,16 @@ type ConfigSource = { readonly file: string } | { readonly engine: EngineSession
 /** What sessions opened with `engine` claim as their config: they hold no secrets, so they share it whatever the engine. */
 const ENGINE_DEFAULTS = 'engine defaults, with no config file';
 
+/** What an open returns: the text a client reads and the target the HTTP gateway counts. */
+interface OpenedSession {
+  /** The opening text: the summary, the catalog, and the first screen. */
+  readonly text: string;
+  readonly target: string;
+  readonly platform: string;
+  /** The target's app URL; a device target has none, and the gateway keys on the target name. */
+  readonly appUrl?: string | undefined;
+}
+
 export interface SessionHostOptions {
   /** Supply a connector to enable attachments from the MCP server's working directory. */
   readonly connectAttachment?: (id: string, sessionId: string, signal: AbortSignal) => Promise<HeldTestAttachment>;
@@ -185,10 +195,11 @@ export class SessionHost {
 
   /**
    * Opens a session and returns its opening text: the summary, the catalog,
-   * and the line that names the first screen. `signal` is the request's: a
-   * client that cancels it, or disconnects, aborts the open and what it started.
+   * and the first screen, plus the target it landed on, which `open_session`
+   * reports. `signal` is the request's: a client that cancels it, or
+   * disconnects, aborts the open and what it started.
    */
-  open(options: OpenSessionOptions, signal?: AbortSignal): Promise<string> {
+  open(options: OpenSessionOptions, signal?: AbortSignal): Promise<OpenedSession> {
     const { attach, target, config, test, engine, app } = options;
     const headed = attach === undefined ? options.headed ?? this.options.headed : false;
     const usage = new SessionUsage(this.sessions.liveCount, headed, attach !== undefined);
@@ -365,7 +376,7 @@ export class SessionHost {
   }
 
   /** Opens an attachment and returns its summary, catalog, and the line that names its screen. */
-  private async openAttachment(id: string, attach: string, usage: SessionUsage, request?: AbortSignal): Promise<string> {
+  private async openAttachment(id: string, attach: string, usage: SessionUsage, request?: AbortSignal): Promise<OpenedSession> {
     const opening = request === undefined ? this.shutdown.signal : AbortSignal.any([this.shutdown.signal, request]);
     const connect = this.options.connectAttachment;
     if (connect === undefined) {
@@ -396,7 +407,7 @@ export class SessionHost {
       { once: true },
     );
 
-    return [
+    const text = [
       `Session ${id} open on target "${target}". ${summary}`,
       'Use close_session to detach. The test stays held until you press Enter in its terminal ' +
         'or run npx e2e run --step next.',
@@ -407,6 +418,7 @@ export class SessionHost {
       '',
       observation,
     ].join('\n');
+    return { text, target, platform };
   }
 
   private async openSession(
@@ -415,7 +427,7 @@ export class SessionHost {
     headed: boolean,
     usage: SessionUsage,
     request: AbortSignal | undefined,
-  ): Promise<string> {
+  ): Promise<OpenedSession> {
     // The catalog renders synchronously, so the optional SDK is loaded once
     // here when installed. Without it the catalog reads the tools' Standard
     // Schemas, and only a model-backed call needs the package.
@@ -551,7 +563,7 @@ export class SessionHost {
         origin:
           'file' in source
             ? `config ${source.file}, read with the e2e mcp server's environment, not your shell's.`
-            : `no config file: one target on ${source.engine.package}, every other setting at its default. e2e run and open_session {test} need an e2e.config.ts (npx e2e init writes one).`,
+            : `engine session: one target on ${source.engine.package}, every other setting at its default; the project config is not read. run_tests and open_session {test} need a session on an e2e.config.ts.`,
         headed,
         attempt,
         step,
@@ -575,7 +587,13 @@ export class SessionHost {
       // A step that ends on its own (the TTL, a hard stop) ends the session.
       void step.done.then((ended) => this.endOnItsOwn(live, ended.error === undefined ? 'the session step concluded' : errorMessage(ended.error), 'step'));
       this.touch(live);
-      return text;
+      const base = live.target.app.base?.href;
+      return {
+        text,
+        target: live.target.name,
+        platform: live.target.platform,
+        ...(base === undefined ? {} : { appUrl: base }),
+      };
     } catch (cause) {
       opening.removeEventListener('abort', cancel);
 
@@ -604,7 +622,7 @@ export class SessionHost {
     }
     const needsConfig = Object.entries({ config: options.config, target: options.target, test: options.test }).find(([, value]) => value !== undefined)?.[0];
     if (needsConfig !== undefined) {
-      throw new ConfigurationError('INVALID_ARGUMENT', `open_session: ${needsConfig} names part of a config file, and engine opens a session without one; pass one or the other`);
+      throw new ConfigurationError('INVALID_ARGUMENT', `open_session: ${needsConfig} names part of a config file, and engine opens a session that does not read one; pass one or the other`);
     }
     return { engine: { ...(typeof engine === 'string' ? { package: engine } : engine), ...(app === undefined ? {} : { app }) } };
   }
@@ -685,6 +703,9 @@ export class SessionHost {
     ];
     lines.push(...appLines(live.target, outcome !== undefined, Object.keys(live.attempt.fixtures.services)));
     lines.push(...sessionSecretLines(config));
+    if ([...config.secrets.keys()].some((name) => name.startsWith(`${live.target.name}.`))) {
+      lines.push(`Secrets whose names start with "${live.target.name}." belong to this target.`);
+    }
     lines.push(
       `Pass session "${live.id}" to tools, call, and close_session.`,
     );
@@ -772,7 +793,7 @@ export class SessionHost {
           ])
           .optional()
           .describe(
-            'Only where the project has no config file: the engine to open on. A package name calls its default export with no options: "@e2e-dev/web". An object passes options, and an option of this same shape is called first and replaced by its result, which is how an engine gets a device or browser provider: {package: "@e2e-dev/mobile", options: {platform: "ios", device: {package: "@e2e-dev/limrun", export: "limrun", options: {region: "eu"}}}}. Excludes target, config, and test',
+            'Open the session on this engine instead of the project config file, as a config would build it. A package name calls its default export with no options: "@e2e-dev/web". An object passes options, and an option can be another factory call, which is how an engine gets a device or browser provider: {package: "@e2e-dev/mobile", options: {platform: "ios"}}, or {package: "@e2e-dev/mobile", options: {platform: "ios", device: {package: "@e2e-dev/limrun", export: "limrun", options: {region: "eu"}}}} for mobile({platform: "ios", device: limrun({region: "eu"})}). A package not installed fails with the command that installs it. Excludes target, config, and test',
           ),
         app: z
           .looseObject({
@@ -785,8 +806,23 @@ export class SessionHost {
             "With engine: the app under test, with any key of a config target's app, such as launchArguments, permissions, or command. @e2e-dev/web needs url; @e2e-dev/mobile and @e2e-dev/desktop need bundleId or appPath",
           ),
       }).strict(),
+      outputSchema: z.object({
+        target: z.string().describe('The target the session opened'),
+        platform: z.string().describe('The target platform, such as web, ios, or android'),
+        appUrl: z.string().optional().describe("The target's app URL; absent for a device target"),
+      }).strict(),
       readOnly: false,
-      call: async (args, extra) => textResult(await this.open(args, extra.signal)),
+      call: async (args, extra) => {
+        const opened = await this.open(args, extra.signal);
+        return {
+          content: [{ type: 'text', text: opened.text }],
+          structuredContent: {
+            target: opened.target,
+            platform: opened.platform,
+            ...(opened.appUrl === undefined ? {} : { appUrl: opened.appUrl }),
+          },
+        };
+      },
     });
   }
 

@@ -16,6 +16,7 @@ dist/
 **/.e2e/summary.md
 **/.e2e/logs/
 **/.e2e/videos/
+**/.e2e/http-jobs/
 # Left in older checkouts by runs before results/ held each test's trace page and artifacts.
 **/.e2e/artifacts/
 **/.e2e/traces/
@@ -34,3 +35,6 @@ packages/e2e/docs/
 
 # scripts/check-docs-translations-deepl.ts --report
 /deepl-report.json
+
+# docs/engineering 全部不托管
+docs/engineering/*

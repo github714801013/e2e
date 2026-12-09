@@ -316,6 +316,9 @@ test.setup('sign in', { sessions: ['admin'] }, async ({ app, screen, session }) 
   on mobile, `device`, `app`, and `screen` are worker fixtures and keep
   their state between tests. Naming a test fixture in a suite hook is a
   `COLLECTION_ERROR`.
+- `sharedSession: false` opts a test out of the target's shared login
+  (topic `setup`, Shared sign-in); setup tests and tests naming a
+  `session` never use it.
 - `test.skip`, `test.fixme`, `test.fail`, `test.slow`, `test.setTimeout`, `test.step`,
   `test.for`, `serial` and `parallel` groups, and every test option:
   Full reference: docs/reference/test.mdx.
@@ -492,6 +495,13 @@ describe('dashboard', { session: 'admin' }, () => {
   (`SESSION_CONTRACT` otherwise).
 - A session holds cookies, local storage, and IndexedDB for one run; server
   state is not part of it.
+- A target declaring `session` signs in by itself and keeps the state between
+  runs: the runner restores and checks it before `beforeEach`, so every test
+  starts signed in with no setup test and no option. `sharedSession: false`
+  opts one test out; setup tests and tests naming a `session` are always
+  outside it. The runner stops the run (`SESSION_LOGIN_FAILED`,
+  `SESSION_CHECK_FAILED`) when the target's `login` or `check` fails. Topic
+  `setup`, Shared sign-in.
 - Credentials live in the config, values in the environment:
 
 ```ts

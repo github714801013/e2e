@@ -49,6 +49,8 @@ export interface McpToolSpec<Shape extends z.ZodRawShape = z.ZodRawShape> {
   readonly name: string;
   readonly description: string;
   readonly inputSchema: z.ZodObject<Shape>;
+  /** When set, the result carries `structuredContent` that matches this schema. */
+  readonly outputSchema?: z.ZodObject<z.ZodRawShape> | undefined;
   /** Hint for clients: a tool that changes nothing on the app or disk. */
   readonly readOnly: boolean;
   /** Runs the tool on validated arguments; a thrown error becomes an error result. */
@@ -344,7 +346,21 @@ export function redacting(spec: McpToolSpec): McpToolSpec {
         result = errorResult(cause);
       }
       // redactError also reads the environment again: a config that failed may have loaded a key into it.
-      return redactResult(result, redactError);
+      const redacted = redactResult(result, redactError);
+      // Structured content reaches the client as model input too, and the
+      // gateway logs fields of it; a secret in an app URL must not slip past
+      // the text redaction.
+      return redacted.structuredContent === undefined
+        ? redacted
+        : { ...redacted, structuredContent: redactValues(redacted.structuredContent, redactError) };
     },
   };
+}
+
+/** Every string inside a JSON value through `redact`; objects and arrays keep their shape. */
+function redactValues(value: unknown, redact: (text: string) => string): unknown {
+  if (typeof value === 'string') return redact(value);
+  if (Array.isArray(value)) return value.map((item) => redactValues(item, redact));
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactValues(item, redact)]));
 }

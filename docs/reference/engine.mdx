@@ -476,6 +476,10 @@ optional. Each hook's entry below states its contract.
 Runs once per target in the runner process, after collection and before
 workers, app commands, and the run's clock start.
 
+A dynamic `runDynamic` run provisions `slots` from the configured cap and the engine's declared cap, so jobs added during the run can scale up.
+Workers still start on demand, and a smaller `workers` cap returned by `prepare` keeps applying.
+A static run still shrinks slots to the initially selected work units.
+
 ```ts
 async prepare(info) {
   if (info.slots === 0) return; // nothing runs on this target
@@ -530,7 +534,7 @@ export interface EnginePrepareInfo extends EngineHostIdentity {
 | `info.hostId` | Set when a `launch()` host holds the target: a token no other host has. Hosts name their targets alike, so an engine that names what it holds after the target, such as a device session, adds this to keep hosts apart. `init` and `finish` receive it too. |
 | `info.projectRoot` | The directory relative paths in the config resolve against, as in [`init`](#init). |
 | `info.app` | The app the target declares, as `init` receives it: what a device installs or warms up here. |
-| `info.slots` | The worker slots the run will start for this target, `0` to `slots - 1`: the smallest of the run's worker cap, the engine's declared `workers`, and the work units selected for the target. `0` when nothing runs on it while another target has work. Provision for exactly these slots; `init` then finds them ready. |
+| `info.slots` | The worker slots the run will start for this target, `0` to `slots - 1`: the smallest of the run's worker cap, the engine's declared `workers`, and the work units selected for the target. `0` when nothing runs on it while another target has work. Provision for exactly these slots; `init` then finds them ready. A dynamic run uses the smaller of the run's cap and the declared `workers`, because later jobs may add work. |
 | `info.env` | The run's environment: what every worker is started with. A host may hand the run an environment other than the runner process's own, so resolve and spawn against this, not `process.env`. |
 | `info.signal` | Aborts on interrupt only. |
 | `info.headed` | Whether the run asked for a visible surface (`--headed`). |

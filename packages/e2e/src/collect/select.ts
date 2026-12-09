@@ -18,6 +18,8 @@ export interface ResolvedTestOptions {
   readonly retries: number;
   readonly platforms: readonly string[] | undefined;
   readonly session: string | undefined;
+  /** Whether the target's shared login is restored; false for a login-flow test. */
+  readonly sharedSession: boolean;
   readonly agentContext: string | undefined;
   /**
    * The configured agents the test runs as, one pair (and one result) each,
@@ -139,6 +141,7 @@ export function resolveOptions(test: CollectedTest, config: ResolvedConfig): Res
   let retries = config.retries;
   let platforms: readonly string[] | undefined;
   let session: string | undefined;
+  let sharedSession = true;
   let pin: readonly string[] | undefined;
   let skipReason: string | undefined;
   let fail: TestOptions['fail'];
@@ -153,6 +156,7 @@ export function resolveOptions(test: CollectedTest, config: ResolvedConfig): Res
     if (layer.video !== undefined) video = layer.video;
     if (layer.platforms !== undefined) platforms = layer.platforms;
     if (layer.session !== undefined) session = layer.session;
+    if (layer.sharedSession !== undefined) sharedSession = layer.sharedSession;
     if (layer.agent !== undefined) pin = typeof layer.agent === 'string' ? [layer.agent] : layer.agent;
     if (layer.agentContext !== undefined) agentContextParts.push(layer.agentContext);
     if (layer.skip !== undefined && layer.skip !== false) {
@@ -195,6 +199,7 @@ export function resolveOptions(test: CollectedTest, config: ResolvedConfig): Res
     retries,
     platforms,
     session,
+    sharedSession,
     agents: effectiveAgents(test, pin, config.agentNames),
     agentContext: agentContextParts.length === 0 ? undefined : agentContextParts.join('\n'),
     skipReason: skipReason === undefined ? undefined : truncateUtf8(sanitizeRecordedText(staticSecretLedger(config.allSecrets).redact(skipReason)), 8192),

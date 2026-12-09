@@ -51,7 +51,8 @@ export interface ServeOptions {
   readonly onSessionEnd?: ((summary: McpSessionSummary, client: McpClient | undefined) => void) | undefined;
 }
 
-const INSTRUCTIONS = `e2e is a local-first end-to-end test runner; this server drives an e2e project's app (its e2e.config.ts) live.
+/** The instructions every MCP server sends: the same for stdio and HTTP. */
+export const MCP_INSTRUCTIONS = `e2e is a local-first end-to-end test runner; this server drives an e2e project's app (its e2e.config.ts) live.
 open_session returns a session ID and the session's tools. call {tool, args} runs one of those tools; call {tool: "observe"} lists the screen. close_session when done.
 Several sessions can be open at once, so each parallel agent can open its own browser or device. Pass the session ID from open_session to tools, call, and close_session.
 ${READ_WRITING_GUIDE} Write the test (tests/*.e2e.ts) while you walk the flow, adding each step to the file as you take it, and run it with npx e2e run tests/x.e2e.ts. To fix a failing test, open_session {test: "tests/x.e2e.ts:12"} runs it in a session and stops on the screen where it failed. Resources e2e://guide and e2e://guide/{topic} hold the guides.`;
@@ -62,7 +63,7 @@ type LogLevel = 'info' | 'warning' | 'error';
 export async function serveMcp(options: ServeOptions): Promise<number> {
   const server = new McpServer(
     { name: 'e2e', title: 'e2e', version: options.version },
-    { capabilities: { logging: {}, tools: {}, resources: {} }, instructions: INSTRUCTIONS },
+    { capabilities: { logging: {}, tools: {}, resources: {} }, instructions: MCP_INSTRUCTIONS },
   );
   let disconnected = false;
   const log = (level: LogLevel, message: string): void => {
@@ -95,6 +96,7 @@ export async function serveMcp(options: ServeOptions): Promise<number> {
       {
         description: spec.description,
         inputSchema: spec.inputSchema,
+        ...(spec.outputSchema === undefined ? {} : { outputSchema: spec.outputSchema }),
         annotations: { readOnlyHint: spec.readOnly, openWorldHint: false },
       },
       (args, ctx) => {
