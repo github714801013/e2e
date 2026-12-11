@@ -33,6 +33,12 @@ export interface PlacedAnnotation {
   readonly box: ImageBox;
 }
 
+/** 一条已经解析成定位表达式的批注：会话工具把 `locate` 的 JSON 语法解析后从这里进入同一套合成器。 */
+export interface ExpressionAnnotation {
+  readonly label: string;
+  readonly expression: LocatorExpression;
+}
+
 /** 标签在图像里的最终版式。 */
 export interface LabelLayout {
   readonly lines: readonly string[];
@@ -337,7 +343,7 @@ function browserEntries(root: string): BrowserEntry[] {
     const match = shell ?? explicit!;
     entries.push({ root: path.join(root, match[0]), revision: Number(match[1]), shell: shell !== null });
   }
-  return entries.sort((a, b) => b.revision - a.revision || Number(b.shell) - Number(a.shell));
+  return entries.toSorted((a, b) => b.revision - a.revision || Number(b.shell) - Number(a.shell));
 }
 
 /** 在给定的缓存目录里找一个 Chromium；找不到返回 undefined。 */
@@ -506,6 +512,11 @@ function sameRect(a: Rect, b: Rect): boolean {
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
+/** 默认的告警出口：与既有 `app.screenshot` 行为一致，写到 stderr。 */
+function defaultWarn(message: string): void {
+  console.warn(`[e2e] ${message}`);
+}
+
 /** 带批注截图：先定位、拍照、再定位，矩形移动时重拍一次；合成失败不影响截图本身。 */
 export async function captureAnnotated(
   engine: LocatorEngine,
@@ -513,8 +524,31 @@ export async function captureAnnotated(
   label: string | undefined,
   annotations: readonly ScreenshotAnnotation[],
 ): Promise<string> {
-  const warn = (message: string): void => console.warn(`[e2e] ${message}`);
-  const targets = targetsOf(engine, annotations);
+  return captureTargets(engine, artifactsDir, label, targetsOf(engine, annotations), defaultWarn);
+}
+
+/**
+ * 带批注截图，目标已经解析成定位表达式：会话工具先按 `locate` 的语法解析，再从这里进入同一套合成器。
+ * `warn` 收到每条被跳过的批注。
+ */
+export async function captureAnnotatedTargets(
+  engine: LocatorEngine,
+  artifactsDir: string,
+  label: string | undefined,
+  annotations: readonly ExpressionAnnotation[],
+  warn: (message: string) => void,
+): Promise<string> {
+  return captureTargets(engine, artifactsDir, label, annotations, warn);
+}
+
+/** 两个入口共用的截图与合成；`targets` 里带 `error` 的条目不定位，直接跳过。 */
+async function captureTargets(
+  engine: LocatorEngine,
+  artifactsDir: string,
+  label: string | undefined,
+  targets: readonly AnnotationTarget[],
+  warn: (message: string) => void,
+): Promise<string> {
   let round: { readonly relative: string; readonly before: Resolution; readonly after: Resolution } | undefined;
   for (let attempt = 0; ; attempt += 1) {
     const before = await resolveRound(engine, targets);
@@ -544,7 +578,7 @@ export async function captureAnnotated(
       return relative;
     }
     const placed: PlacedAnnotation[] = [];
-    annotations.forEach((annotation, index) => {
+    targets.forEach((annotation, index) => {
       const first = before.reads[index]!;
       const second = after.reads[index]!;
       if (second.error !== undefined) {

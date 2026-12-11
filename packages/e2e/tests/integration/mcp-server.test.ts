@@ -16,12 +16,29 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { decodePng } from '@e2e-dev/core/lib/internal/image';
 import { startFixtureApp, type FixtureApp } from '../helpers/fixture-app.ts';
 import { createProject, type FixtureProject } from '../helpers/run-project.ts';
 
 const PACKAGE_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const CLI = path.join(PACKAGE_ROOT, 'dist', 'cli', 'bin.js');
+
+/** The pixels an annotation draws in its accent red (#e00000), antialiasing allowed. */
+function annotationPixels(image: { readonly data: Uint8Array }): number {
+  let count = 0;
+  for (let at = 0; at < image.data.length; at += 4) {
+    if (image.data[at]! > 160 && image.data[at + 1]! < 80 && image.data[at + 2]! < 80) count += 1;
+  }
+  return count;
+}
+
+/** The absolute path a `Saved to <path>` screenshot result names. */
+function savedScreenshotPath(text: string): string {
+  const file = /^Saved to (.+)$/m.exec(text)?.[1];
+  if (file === undefined) throw new Error(`no saved screenshot path in: ${text}`);
+  return file;
+}
 
 // The engine lives in a file the config imports, as a config that spreads a
 // base config has it: each session must still get an engine of its own.
@@ -387,6 +404,60 @@ describe('e2e mcp', { timeout: 120_000 }, () => {
       expect(refused.text, outside).toContain('POLICY_DENIED');
     }
     expect(existsSync(path.join(project.dir, '..', 'outside.png'))).toBe(false);
+
+    // A saved screenshot can outline targets, each labelled, in locate's syntax.
+    const annotated = await call('screenshot', {
+      path: 'shots/annotated.png',
+      annotations: [
+        { target: { role: 'button', name: 'Increment' }, label: '计数按钮' },
+        { target: { role: 'link', name: 'About' }, label: '关于链接' },
+        { target: { text: 'Home' }, label: '标题' },
+        { target: { label: 'Email' }, label: '邮箱标签' },
+        { target: { placeholder: 'you@example.test' }, label: '邮箱占位' },
+        { target: { testId: 'items' }, label: '列表' },
+        { target: { role: 'button', name: 'Increment', exact: false }, label: '模糊匹配' },
+      ],
+    });
+    expect(annotated.isError, annotated.text).toBe(false);
+    expect(annotated.images).toBe(1);
+    const annotatedFile = savedScreenshotPath(annotated.text);
+    expect(annotatedFile).toMatch(/[\\/]shots[\\/]annotated\.png$/);
+    const annotatedImage = decodePng(readFileSync(annotatedFile));
+    // The saved file is the engine's full-resolution capture, not the 0.6-scaled image the model sees.
+    expect({ width: annotatedImage.width, height: annotatedImage.height }).toEqual({ width: 1280, height: 720 });
+    expect(annotationPixels(annotatedImage)).toBeGreaterThan(50);
+
+    // A target that matches no node or several is skipped with a warning, and the screenshot still saves.
+    const skipped = await call('screenshot', {
+      path: 'shots/skipped.png',
+      annotations: [
+        { target: { text: 'Duplicated' }, label: '多匹配' },
+        { target: { testId: 'missing-target' }, label: '不存在' },
+        { target: { role: 'button', name: 'Increment' }, label: '有效' },
+      ],
+    });
+    expect(skipped.isError, skipped.text).toBe(false);
+    const skippedFile = savedScreenshotPath(skipped.text);
+    expect(annotationPixels(decodePng(readFileSync(skippedFile)))).toBeGreaterThan(50);
+    await vi.waitFor(() => {
+      expect(stderr).toContain('annotation 1 ("多匹配") was skipped');
+      expect(stderr).toContain('annotation 2 ("不存在") was skipped');
+    });
+
+    // Annotations without a path are refused before anything is captured or saved.
+    const noPath = await call('screenshot', { annotations: [{ target: { role: 'button', name: 'Increment' }, label: '没有路径' }] });
+    expect(noPath.isError).toBe(true);
+    expect(noPath.text).toMatch(/^INVALID_ARGUMENT: .*need a path/);
+    expect(noPath.images).toBe(0);
+
+    // An empty list takes the plain save path, drawing nothing.
+    const plain = await call('screenshot', { path: 'shots/plain.png' });
+    expect(plain.isError, plain.text).toBe(false);
+    const empty = await call('screenshot', { path: 'shots/empty-annotations.png', annotations: [] });
+    expect(empty.isError, empty.text).toBe(false);
+    const plainFile = savedScreenshotPath(plain.text);
+    const emptyFile = savedScreenshotPath(empty.text);
+    expect(annotationPixels(decodePng(readFileSync(emptyFile)))).toBe(annotationPixels(decodePng(readFileSync(plainFile))));
 
     for (const url of ['javascript:alert(1)', 'file:///etc/passwd', 'view-source:file:///etc/passwd', 'VIEW-SOURCE:http://example.test/', 'about:srcdoc']) {
       const denied = await call('navigate', { url });
