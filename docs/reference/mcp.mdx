@@ -225,7 +225,7 @@ What `call` can run depends on the session's target.
 | [`locate`](#locate) | Tries a semantic locator |
 | [`run_code`](#run_code) | Runs JavaScript on the test API |
 | [`test_lines`](#test_lines) | Returns the session's test lines |
-| [`screenshot`](#screenshot) | Returns the masked viewport, optionally saved to a file |
+| [`screenshot`](#screenshot) | Returns the masked viewport, optionally saved to a file with annotations |
 | [Point tools](#point-tools) | Act at a screenshot point |
 | [`start_recording`, `stop_recording`](#recording) | Records a video of the app |
 | [Project tools](#project-tools) | Your `defineTool` tools |
@@ -444,15 +444,37 @@ The masked viewport as an image.
 | Argument | Type | Description |
 | --- | --- | --- |
 | `path` | `string` | Optional. Also saves the screenshot as a PNG file, resolved against the project root, and returns its absolute path. A path outside the project, a hidden file, or one under a hidden directory is `POLICY_DENIED`. |
+| `annotations` | `array` | Optional, and only with `path`. Targets to outline on the saved file, in [`locate`](#locate)'s syntax: each entry is `{ target, label }`, where `target` takes exactly one of `role` (with optional `name`), `text`, `label`, `placeholder`, or `testId`, plus `exact`. `label` is the non-empty text drawn beside the outline. |
 
 ```json
-{ "tool": "screenshot", "args": { "path": "screenshots/checkout.png" } }
+{
+  "tool": "screenshot",
+  "args": {
+    "path": "screenshots/checkout.png",
+    "annotations": [
+      { "target": { "role": "button", "name": "Place order" }, "label": "提交订单" },
+      { "target": { "text": "Order total" }, "label": "核对金额" }
+    ]
+  }
+}
 ```
 
 - From then on every action result carries a fresh screenshot.
 - It masks secure fields only, after a secret fill too.
 - The file is a second, full-resolution capture, masked as `app.screenshot`
   masks it. The attached image may be scaled down.
+- With `annotations`, the saved file gets a red box and a numbered red label
+  (white text) for each target, through the same compositor as
+  [`app.screenshot`](/reference/app#screenshot). The attached image and the
+  app itself are unchanged.
+- Each target must match exactly one node. One that matches none, matches
+  several, or sits completely outside the viewport is skipped with a
+  warning, and the file still saves. A target partly outside the viewport is
+  clipped to the image.
+- When no headless Chromium is available, the file still gets red boxes and
+  numbers, without label text, and the run warns; the call does not fail.
+- `annotations` without `path` is `INVALID_ARGUMENT`, and nothing is captured
+  or written.
 
 #### Point tools
 

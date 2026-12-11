@@ -22,6 +22,7 @@ import {
   type APIRequest,
   type WebResponse,
   type App,
+  type AppScreenshotOptions,
   type ArtifactStore,
   type AsyncExpectation,
   type E2EConfig,
@@ -42,6 +43,7 @@ import {
   type RunExitCode,
   type RunStatus,
   type Screen,
+  type ScreenshotAnnotation,
   type Secret,
   type StepExecutor,
   type StepExecutorContext,
@@ -891,6 +893,27 @@ screen.getByRole('button', { hidden: true });
 void (screen.getByTestId('summary').screenshot('summary') satisfies Promise<string>);
 // @ts-expect-error the file goes with the attempt's artifacts; there is no path option.
 void screen.getByTestId('summary').screenshot({ path: 'summary.png' });
+
+// app.screenshot takes annotations beside its label: each one a Locator and the text drawn with it.
+declare const screenshotOptions: AppScreenshotOptions;
+declare const screenshotAnnotations: readonly ScreenshotAnnotation[];
+void (appFixture.screenshot('checkout', screenshotOptions) satisfies Promise<string>);
+void (appFixture.screenshot('checkout', { annotations: screenshotAnnotations }) satisfies Promise<string>);
+void (
+  appFixture.screenshot('checkout', {
+    annotations: [{ target: screen.getByRole('button', 'Place order'), label: '提交订单' }],
+  }) satisfies Promise<string>
+);
+// @ts-expect-error an annotation needs the label drawn beside its target
+void appFixture.screenshot('checkout', { annotations: [{ target: screen.getByRole('button', 'Place order') }] });
+// @ts-expect-error the label is text, not a number
+void appFixture.screenshot('checkout', { annotations: [{ target: screen.getByRole('button', 'Place order'), label: 1 }] });
+// @ts-expect-error a target is a Locator, not a selector string
+void appFixture.screenshot('checkout', { annotations: [{ target: '#place-order', label: '提交订单' }] });
+// @ts-expect-error annotations are an array of annotation objects
+void appFixture.screenshot('checkout', { annotations: '提交订单' });
+// @ts-expect-error app.screenshot takes annotations, not another screenshot option
+void appFixture.screenshot('checkout', { fullPage: true });
 
 // Coordinate input: a viewport point on screen, a node-relative one on a locator.
 declare const point: import('../../src/index.ts').Point;

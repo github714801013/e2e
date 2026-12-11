@@ -368,7 +368,11 @@ values the config's services yield (topic `setup`); `browser` from
 `@e2e-dev/web`, `device` from `@e2e-dev/mobile`, `desktop` from
 `@e2e-dev/desktop`, `electron` from `@e2e-dev/electron`; `session` only in `test.setup`. `app` opens the app
 (`open(path?)`, `back()`, `restart()`, `clearState()`), takes screenshots,
-and records video. Full reference: docs/fixtures.mdx, docs/reference/app.mdx,
+and records video. `app.screenshot(label, { annotations: [{ target, label }] })`
+draws a numbered red box and label on the saved PNG for each target, a
+`Locator` from the same screen; a target that matches none or several is
+skipped with a warning, and `locator.screenshot` takes no annotations. Full
+reference: docs/fixtures.mdx, docs/reference/app.mdx,
 docs/reference/request.mdx.
 
 ## Locators
