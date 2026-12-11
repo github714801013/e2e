@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startFixtureApp, type FixtureApp } from '../helpers/fixture-app.ts';
 import { connectHttp, invoke, startGateway } from '../helpers/http-gateway.ts';
 import { createProject, type FixtureProject } from '../helpers/run-project.ts';
+import { annotationPixels, savedScreenshotPath } from '../helpers/screenshot-annotations.ts';
 
 const TOKEN = 'test-token-screenshot-annotations-0123456789';
 
@@ -24,22 +25,6 @@ export default {
   timeout: 15000,
 };
 `;
-
-/** The pixels an annotation draws in its accent red (#e00000), antialiasing allowed. */
-function annotationPixels(image: { readonly data: Uint8Array }): number {
-  let count = 0;
-  for (let at = 0; at < image.data.length; at += 4) {
-    if (image.data[at]! > 160 && image.data[at + 1]! < 80 && image.data[at + 2]! < 80) count += 1;
-  }
-  return count;
-}
-
-/** The absolute path a `Saved to <path>` screenshot result names. */
-function savedScreenshotPath(text: string): string {
-  const file = /^Saved to (.+)$/m.exec(text)?.[1];
-  if (file === undefined) throw new Error(`no saved screenshot path in: ${text}`);
-  return file;
-}
 
 describe('e2e mcp --http screenshot annotations', { timeout: 120_000 }, () => {
   let app: FixtureApp;

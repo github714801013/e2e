@@ -4,7 +4,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { LocatorExpression, SemanticNode, ViewportSize } from '../engine/surface.ts';
 import { asEngineError, ConfigurationError, isE2EError, TestError } from '../internal/errors.ts';
-import { clipBox, cropImage, decodePng, encodePng, type RgbaImage } from '../internal/image.ts';
+import { clipBox, cropImage, decodePng, encodePng, visiblePart, type RgbaImage } from '../internal/image.ts';
 import { pollReads, type ReadWindow } from '../internal/time.ts';
 import { isNodeVisible, locatorDetails, translateLocatorError, type LocatorEngine } from './engine.ts';
 import { describeExpression } from './expression.ts';
@@ -114,13 +114,4 @@ function decodeScreenshot(file: string): RgbaImage {
 
 function sameBox(a: Box, b: Box): boolean {
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
-}
-
-/** The part of `box` inside a viewport of `size`, in the viewport's units; undefined when none of it is. */
-function visiblePart(box: Box, size: ViewportSize): Box | undefined {
-  const x = Math.max(0, box.x);
-  const y = Math.max(0, box.y);
-  const width = Math.min(size.width, box.x + box.width) - x;
-  const height = Math.min(size.height, box.y + box.height) - y;
-  return width > 0 && height > 0 ? { x, y, width, height } : undefined;
 }

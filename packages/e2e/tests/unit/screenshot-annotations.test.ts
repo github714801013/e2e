@@ -2,18 +2,24 @@
  * `app.screenshot` 批注合成器的纯函数：几何换算、裁剪、标签版式、HTML 转义与无浏览器兜底。
  */
 
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { Locator } from '@e2e-dev/core/lib/types';
+import { resolveExpression, type SemanticNode } from '@e2e-dev/core/lib/engine/index';
 import {
   annotationHtml,
   escapeHtml,
   fallbackAnnotate,
   imageBox,
   layoutLabel,
-  screenshotAnnotations,
   type PlacedAnnotation,
-} from '@e2e-dev/core/lib/run/annotations';
-import type { RgbaImage } from '@e2e-dev/core/lib/internal/image';
+} from '@e2e-dev/core/lib/internal/annotation-layout';
+import { decodePng, encodePng, type RgbaImage } from '@e2e-dev/core/lib/internal/image';
+import { captureAnnotated, screenshotAnnotations } from '@e2e-dev/core/lib/run/annotations';
+import type { Locator } from '@e2e-dev/core/lib/types';
+import { screenOver } from '../helpers/screen-over.ts';
+import { snapshot } from '../helpers/snapshot.ts';
 
 const VIEWPORT = { width: 100, height: 50 };
 const WHITE = [255, 255, 255, 255] as const;
@@ -36,6 +42,12 @@ function hasRed(image: RgbaImage): boolean {
     if (image.data[at]! > 160 && image.data[at + 1]! < 80 && image.data[at + 2]! < 80) return true;
   }
   return false;
+}
+
+/** 某个像素是否接近纯红。 */
+function isRedAt(image: RgbaImage, x: number, y: number): boolean {
+  const [red, green, blue] = pixel(image, x, y);
+  return red! > 160 && green! < 80 && blue! < 80;
 }
 
 describe('imageBox', () => {
@@ -249,5 +261,49 @@ describe('screenshotAnnotations', () => {
     expect(() =>
       screenshotAnnotations({ annotations: [{ target, label: '验证点', extra: true }] } as unknown as Parameters<typeof screenshotAnnotations>[0]),
     ).toThrow(expect.objectContaining({ code: 'INVALID_ARGUMENT' }));
+  });
+});
+
+describe('captureAnnotated 经设备尺寸 fake engine', () => {
+  it('把竖屏视口映射到截图像素，并在目标位置画框', async () => {
+    const artifactsDir = mkdtempSync(path.join(tmpdir(), 'e2e-annotations-device-'));
+    try {
+      mkdirSync(path.join(artifactsDir, 'screenshots'), { recursive: true });
+      const viewport = { width: 400, height: 800 };
+      const node: SemanticNode = {
+        ref: { id: 'card', revision: '' },
+        role: 'group',
+        name: 'Card',
+        testId: 'card',
+        rect: { x: 50, y: 100, width: 100, height: 50 },
+      };
+      const { screen, engine } = screenOver({
+        locate: (expression) => resolveExpression(expression, [node]),
+        observe: () => snapshot([node], { viewport }),
+        screenshot: () => {
+          // 密度 2 的竖屏截图，与视口同比例。
+          const relative = 'screenshots/001-device.png';
+          writeFileSync(path.join(artifactsDir, relative), encodePng(white(800, 1600)));
+          return relative;
+        },
+        artifactsDir,
+        timeoutMs: 2_000,
+      });
+      const warnings: string[] = [];
+      const relative = await captureAnnotated(engine, artifactsDir, 'device', [
+        { target: screen.getByTestId('card'), label: '验证点' },
+      ]);
+      expect(relative).toBe('screenshots/001-device.png');
+      const annotated = decodePng(readFileSync(path.join(artifactsDir, relative)));
+      expect({ width: annotated.width, height: annotated.height }).toEqual({ width: 800, height: 1600 });
+      // 换算后的矩形是 x=100..299、y=200..299，四条边的内缘都是红色。
+      expect(isRedAt(annotated, 101, 250)).toBe(true);
+      expect(isRedAt(annotated, 298, 250)).toBe(true);
+      expect(isRedAt(annotated, 200, 201)).toBe(true);
+      expect(isRedAt(annotated, 200, 298)).toBe(true);
+      expect(warnings).toEqual([]);
+    } finally {
+      rmSync(artifactsDir, { recursive: true, force: true });
+    }
   });
 });

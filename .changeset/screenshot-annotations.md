@@ -1,4 +1,5 @@
 ---
+"@e2e-dev/core": patch
 "e2e": patch
 ---
 

@@ -1299,7 +1299,8 @@ const card = await screen.getByTestId('order-summary').screenshot('summary');
 
 - The file is what [`app.screenshot`](/reference/app#screenshot) saves, cut
   to the match's box: an attempt artifact under `screenshots/`, with the
-  same masking and the same pixel density.
+  same masking and the same pixel density. It takes no `annotations`:
+  outlining targets is [`app.screenshot`](/reference/app#annotations)'s job.
 - `label` joins the step's name and the file name.
 - It returns the file's absolute path.
 - The match is scrolled into view first. One larger than the viewport keeps

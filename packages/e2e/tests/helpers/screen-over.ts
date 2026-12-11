@@ -57,8 +57,8 @@ export interface ScreenOverOptions {
   readonly timeoutMs: number;
 }
 
-/** A screen and the recorder of its steps over the engine `options` describe. */
-export function screenOver(options: ScreenOverOptions): { screen: Screen; steps: StepRecorder } {
+/** A screen, the recorder of its steps, and the engine under it, over the engine `options` describe. */
+export function screenOver(options: ScreenOverOptions): { screen: Screen; steps: StepRecorder; engine: LocatorEngine } {
   const { perform, performAt, screenshot, viewportIntersection } = options;
   const engine = defineEngine({
     name: 'fake',
@@ -91,15 +91,16 @@ export function screenOver(options: ScreenOverOptions): { screen: Screen; steps:
   });
   const steps = new StepRecorder('attempt');
   const signal = new AbortController().signal;
+  const locatorEngine = new LocatorEngine({
+    session: createEngineSession({ engine, targetName: 'fake' }),
+    budget: new AttemptBudget(signal, new Deadline(10_000)),
+    runId: 'run',
+    attemptId: 'attempt',
+    actionTimeout: options.timeoutMs,
+    assertionTimeout: options.timeoutMs,
+  });
   const screen = createScreen({
-    engine: new LocatorEngine({
-      session: createEngineSession({ engine, targetName: 'fake' }),
-      budget: new AttemptBudget(signal, new Deadline(10_000)),
-      runId: 'run',
-      attemptId: 'attempt',
-      actionTimeout: options.timeoutMs,
-      assertionTimeout: options.timeoutMs,
-    }),
+    engine: locatorEngine,
     steps,
     secrets: { resolve: async () => 'plaintext' },
     artifacts: { dir: options.artifactsDir ?? '', register: (_kind, relativePath) => {
@@ -109,5 +110,5 @@ export function screenOver(options: ScreenOverOptions): { screen: Screen; steps:
     renderTree: (observation) =>
       prepareObservation(observation, { redact: (text) => text, redactCut: (text) => text, maxBytes: 64_000 }).text,
   });
-  return { screen, steps };
+  return { screen, steps, engine: locatorEngine };
 }

@@ -183,7 +183,7 @@ configuration. The page itself is never changed.
 
 | Throws | When |
 | --- | --- |
-| `INVALID_ARGUMENT` | `annotations` is not an array of `{ target, label }`, a `label` is empty or not a string, a `target` is not a locator, or an entry has an unknown field. |
+| `INVALID_ARGUMENT` | `annotations` is not an array of `{ target, label }`, a `label` is empty or not a string, a `target` is not an object, or an entry has an unknown field. A target that is not a `Locator` from this screen is skipped with a warning, like one that matches no node. |
 | `UNSUPPORTED_CAPABILITY` | The engine takes no screenshots. |
 | `POLICY_DENIED` | On iOS and Android, a secure field on screen has no bounds to mask. |
 | `ENGINE_FAILURE` | The capture failed. |

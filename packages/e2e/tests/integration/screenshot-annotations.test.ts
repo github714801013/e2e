@@ -6,8 +6,8 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { imageBox, layoutLabel } from '@e2e-dev/core/lib/internal/annotation-layout';
 import { decodePng, type RgbaImage } from '@e2e-dev/core/lib/internal/image';
-import { imageBox, layoutLabel } from '@e2e-dev/core/lib/run/annotations';
 import { startFixtureApp, type FixtureApp } from '../helpers/fixture-app.ts';
 import {
   createProject,
@@ -114,14 +114,19 @@ test('falls back without a browser', async ({ app, screen }) => {
   const rect = await heading.boundingBox();
   const empty = join(out, '.no-browsers');
   mkdirSync(empty, { recursive: true });
-  const previous = process.env.PLAYWRIGHT_BROWSERS_PATH;
-  process.env.PLAYWRIGHT_BROWSERS_PATH = empty;
+  // The configured directory wins, then the platform cache: point both sources at nothing.
+  const cleared = ['PLAYWRIGHT_BROWSERS_PATH', 'LOCALAPPDATA', 'USERPROFILE', 'XDG_CACHE_HOME', 'HOME'] as const;
+  const previous = cleared.map((name) => process.env[name]);
+  for (const name of cleared) process.env[name] = empty;
   let file;
   try {
     file = await app.screenshot('fallback', { annotations: [{ target: heading, label: '无浏览器' }] });
   } finally {
-    if (previous === undefined) delete process.env.PLAYWRIGHT_BROWSERS_PATH;
-    else process.env.PLAYWRIGHT_BROWSERS_PATH = previous;
+    cleared.forEach((name, index) => {
+      const value = previous[index];
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    });
   }
   writeFileSync(join(out, 'fallback.json'), JSON.stringify({ file, rect }));
 });
