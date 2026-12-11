@@ -1,0 +1,200 @@
+/**
+ * `app.screenshot` 批注合成器的纯函数：几何换算、裁剪、标签版式、HTML 转义与无浏览器兜底。
+ */
+
+import { describe, expect, it } from 'vitest';
+import type { Locator } from '@e2e-dev/core/lib/types';
+import {
+  annotationHtml,
+  escapeHtml,
+  fallbackAnnotate,
+  imageBox,
+  layoutLabel,
+  screenshotAnnotations,
+  type PlacedAnnotation,
+} from '@e2e-dev/core/lib/run/annotations';
+import type { RgbaImage } from '@e2e-dev/core/lib/internal/image';
+
+const VIEWPORT = { width: 100, height: 50 };
+const WHITE = [255, 255, 255, 255] as const;
+const RED = [224, 0, 0, 255] as const;
+
+/** 全白的图像。 */
+function white(width: number, height: number): RgbaImage {
+  return { width, height, data: new Uint8Array(width * height * 4).fill(255) };
+}
+
+/** 图像中一个像素的 RGBA。 */
+function pixel(image: RgbaImage, x: number, y: number): number[] {
+  const at = (y * image.width + x) * 4;
+  return [...image.data.subarray(at, at + 4)];
+}
+
+/** 图像中是否出现了接近纯红的像素。 */
+function hasRed(image: RgbaImage): boolean {
+  for (let at = 0; at < image.data.length; at += 4) {
+    if (image.data[at]! > 160 && image.data[at + 1]! < 80 && image.data[at + 2]! < 80) return true;
+  }
+  return false;
+}
+
+describe('imageBox', () => {
+  it('按图像宽度与视口宽度的比例换算矩形', () => {
+    expect(imageBox({ x: 10, y: 20, width: 30, height: 15 }, VIEWPORT, { width: 200, height: 100 })).toEqual({
+      x: 20,
+      y: 40,
+      width: 60,
+      height: 30,
+    });
+  });
+
+  it('把部分可见的矩形裁剪到视口再换算', () => {
+    expect(imageBox({ x: 80, y: 40, width: 50, height: 50 }, VIEWPORT, { width: 100, height: 50 })).toEqual({
+      x: 80,
+      y: 40,
+      width: 20,
+      height: 10,
+    });
+  });
+
+  it('把左上角在视口外的矩形裁剪到原点', () => {
+    expect(imageBox({ x: -10, y: -10, width: 30, height: 30 }, VIEWPORT, { width: 100, height: 50 })).toEqual({
+      x: 0,
+      y: 0,
+      width: 20,
+      height: 20,
+    });
+  });
+
+  it('完全在视口外时返回 undefined', () => {
+    expect(imageBox({ x: 500, y: 500, width: 30, height: 15 }, VIEWPORT, { width: 100, height: 50 })).toBeUndefined();
+  });
+
+  it('缩放到图像像素后仍然裁剪到图像边界', () => {
+    expect(imageBox({ x: 90, y: 40, width: 20, height: 20 }, VIEWPORT, { width: 50, height: 25 })).toEqual({
+      x: 45,
+      y: 20,
+      width: 5,
+      height: 5,
+    });
+  });
+});
+
+describe('layoutLabel', () => {
+  it('短标签放在框上方，水平居中，底边贴着框顶', () => {
+    const box = { x: 10, y: 100, width: 80, height: 20 };
+    const layout = layoutLabel('1. 标题可见', box, { width: 200, height: 200 }, 1);
+    expect(layout.lines).toEqual(['1. 标题可见']);
+    expect(layout.y + layout.height).toBe(box.y);
+    expect(layout.x).toBeGreaterThanOrEqual(box.x);
+    expect(layout.x + layout.width).toBeLessThanOrEqual(box.x + box.width);
+    expect(layout.fontSize).toBe(14);
+  });
+
+  it('长标签按框宽换行成多行', () => {
+    const box = { x: 0, y: 300, width: 70, height: 20 };
+    const text = '1. 这一段很长的中文验证点需要按照框的宽度自动折行显示';
+    const layout = layoutLabel(text, box, { width: 200, height: 400 }, 1);
+    expect(layout.lines.length).toBeGreaterThan(1);
+    expect(layout.height).toBe(layout.lines.length * layout.lineHeight);
+    expect(layout.width).toBeLessThanOrEqual(box.width);
+  });
+
+  it('上方放不下时画进框内，放不下的一行以省略号截断', () => {
+    const box = { x: 0, y: 0, width: 70, height: 20 };
+    const layout = layoutLabel('1. 一段很长很长很长很长的验证点文字', box, { width: 200, height: 100 }, 1);
+    expect(layout.y).toBe(box.y);
+    expect(layout.lines).toHaveLength(1);
+    expect(layout.lines[0]!.endsWith('…')).toBe(true);
+    expect(layout.height).toBeLessThanOrEqual(box.height);
+  });
+
+  it('标签不越出图像右边界', () => {
+    const box = { x: 90, y: 200, width: 10, height: 20 };
+    const layout = layoutLabel('1. 验证', box, { width: 100, height: 300 }, 1);
+    expect(layout.x).toBeGreaterThanOrEqual(0);
+    expect(layout.x + layout.width).toBeLessThanOrEqual(100);
+  });
+
+  it('框内没有一行的高度时不画标签', () => {
+    const layout = layoutLabel('1. 验证', { x: 0, y: 0, width: 10, height: 5 }, { width: 100, height: 100 }, 1);
+    expect(layout.lines).toEqual([]);
+    expect(layout.height).toBe(0);
+  });
+});
+
+describe('escapeHtml', () => {
+  it('转义会破坏 HTML 的字符', () => {
+    expect(escapeHtml(`<a href="x">'&'</a>`)).toBe('&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;');
+  });
+});
+
+describe('annotationHtml', () => {
+  it('把原图作为 data URI 嵌入，并按换算后的矩形画框与标签', () => {
+    const annotations: PlacedAnnotation[] = [{ text: '<b>验证点</b>', box: { x: 10, y: 100, width: 200, height: 20 } }];
+    const html = annotationHtml(new Uint8Array([1, 2, 3]), { width: 300, height: 200 }, annotations, 1);
+    expect(html).toContain('data:image/png;base64,AQID');
+    expect(html).toContain('left:10px;top:100px;width:200px;height:20px');
+    expect(html).toContain('1. &lt;b&gt;验证点&lt;/b&gt;');
+    expect(html).not.toContain('<b>验证点</b>');
+  });
+});
+
+describe('fallbackAnnotate', () => {
+  it('画红框和序号，图像尺寸不变', () => {
+    const source = white(100, 50);
+    const annotated = fallbackAnnotate(source, [{ text: '验证点', box: { x: 10, y: 10, width: 30, height: 20 } }], 1);
+    expect({ width: annotated.width, height: annotated.height }).toEqual({ width: 100, height: 50 });
+    // 四条边都是红色。
+    expect(pixel(annotated, 20, 10)).toEqual([...RED]);
+    expect(pixel(annotated, 20, 29)).toEqual([...RED]);
+    expect(pixel(annotated, 10, 20)).toEqual([...RED]);
+    expect(pixel(annotated, 39, 20)).toEqual([...RED]);
+    // 框内与框外的原始像素保持不变（序号画在框上方）。
+    expect(pixel(annotated, 30, 20)).toEqual([...WHITE]);
+    expect(pixel(annotated, 80, 40)).toEqual([...WHITE]);
+    // 序号落在框上方的一小块区域里。
+    expect(hasRed(annotated)).toBe(true);
+  });
+
+  it('框贴着图像顶部时序号画进框内', () => {
+    const source = white(100, 50);
+    const annotated = fallbackAnnotate(source, [{ text: '验证点', box: { x: 10, y: 0, width: 30, height: 20 } }], 1);
+    // 框内左上角出现序号像素。
+    expect(pixel(annotated, 14, 3)).not.toEqual([...WHITE]);
+  });
+});
+
+describe('screenshotAnnotations', () => {
+  const target = {} as Locator;
+
+  it('没有 options 或没有 annotations 时保持原行为', () => {
+    expect(screenshotAnnotations(undefined)).toBeUndefined();
+    expect(screenshotAnnotations({})).toBeUndefined();
+  });
+
+  it('返回传入的批注', () => {
+    expect(screenshotAnnotations({ annotations: [{ target, label: '验证点' }] })).toEqual([{ target, label: '验证点' }]);
+  });
+
+  it('拒绝非数组的 annotations', () => {
+    expect(() => screenshotAnnotations({ annotations: 'x' } as unknown as Parameters<typeof screenshotAnnotations>[0])).toThrow(
+      expect.objectContaining({ code: 'INVALID_ARGUMENT' }),
+    );
+  });
+
+  it('拒绝空标签', () => {
+    expect(() => screenshotAnnotations({ annotations: [{ target, label: '   ' }] })).toThrow(
+      expect.objectContaining({ code: 'INVALID_ARGUMENT' }),
+    );
+  });
+
+  it('拒绝未知的 options 与批注字段', () => {
+    expect(() => screenshotAnnotations({ annotation: [] } as unknown as Parameters<typeof screenshotAnnotations>[0])).toThrow(
+      expect.objectContaining({ code: 'INVALID_ARGUMENT' }),
+    );
+    expect(() =>
+      screenshotAnnotations({ annotations: [{ target, label: '验证点', extra: true }] } as unknown as Parameters<typeof screenshotAnnotations>[0]),
+    ).toThrow(expect.objectContaining({ code: 'INVALID_ARGUMENT' }));
+  });
+});

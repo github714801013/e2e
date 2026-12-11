@@ -694,6 +694,20 @@ export interface Locator extends Omit<Screen, 'tree' | 'debug' | 'pause'> {
   nth(index: number): Locator;
 }
 
+/** 一条截图批注：目标元素的定位器，以及画在它旁边的验证点文字。 */
+export interface ScreenshotAnnotation {
+  /** 目标元素；必须是本屏幕创建的 Locator。 */
+  readonly target: Locator;
+  /** 标签文字，必须是非空字符串。 */
+  readonly label: string;
+}
+
+/** `app.screenshot` 的可选参数。 */
+export interface AppScreenshotOptions {
+  /** 要画在截图上的批注；省略或空数组时走原有的截图路径。 */
+  readonly annotations?: readonly ScreenshotAnnotation[];
+}
+
 export interface App {
   /**
    * The resolved base URL of the target's app, with the port the run
@@ -720,8 +734,12 @@ export interface App {
   clearState(): Promise<void>;
   /** Navigates back once. */
   back(): Promise<void>;
-  /** Captures a redacted evidence screenshot and returns its absolute path. */
-  screenshot(label?: string): Promise<string>;
+  /**
+   * Captures a redacted evidence screenshot and returns its absolute path.
+   * With `annotations`, each target gets a red box and a numbered label on
+   * the screenshot itself; the page is never changed.
+   */
+  screenshot(label?: string, options?: AppScreenshotOptions): Promise<string>;
   /**
    * Starts recording the screen, until `stopRecording`. One recording at a
    * time, and none while the test's `video` records: set `{ video: 'off' }`
