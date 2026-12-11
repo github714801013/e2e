@@ -70,6 +70,10 @@ describe('imageBox', () => {
     expect(imageBox({ x: 500, y: 500, width: 30, height: 15 }, VIEWPORT, { width: 100, height: 50 })).toBeUndefined();
   });
 
+  it('视口宽度无效时返回 undefined', () => {
+    expect(imageBox({ x: 0, y: 0, width: 10, height: 10 }, { width: 0, height: 50 }, { width: 100, height: 100 })).toBeUndefined();
+  });
+
   it('缩放到图像像素后仍然裁剪到图像边界', () => {
     expect(imageBox({ x: 90, y: 40, width: 20, height: 20 }, VIEWPORT, { width: 50, height: 25 })).toEqual({
       x: 45,
@@ -116,6 +120,19 @@ describe('layoutLabel', () => {
     expect(layout.x + layout.width).toBeLessThanOrEqual(100);
   });
 
+  it('框内放不下全部行时，最后一行以省略号截断', () => {
+    const box = { x: 0, y: 0, width: 40, height: 40 };
+    const layout = layoutLabel('1. 一段很长很长很长很长很长很长的验证点文字', box, { width: 200, height: 100 }, 1);
+    expect(layout.lines.length).toBeGreaterThan(1);
+    expect(layout.lines.at(-1)!.endsWith('…')).toBe(true);
+    expect(layout.height).toBeLessThanOrEqual(box.height);
+  });
+
+  it('按图像缩放放大字号', () => {
+    const layout = layoutLabel('1. 验证', { x: 10, y: 100, width: 80, height: 20 }, { width: 400, height: 300 }, 2);
+    expect(layout.fontSize).toBe(28);
+  });
+
   it('框内没有一行的高度时不画标签', () => {
     const layout = layoutLabel('1. 验证', { x: 0, y: 0, width: 10, height: 5 }, { width: 100, height: 100 }, 1);
     expect(layout.lines).toEqual([]);
@@ -138,6 +155,16 @@ describe('annotationHtml', () => {
     expect(html).toContain('1. &lt;b&gt;验证点&lt;/b&gt;');
     expect(html).not.toContain('<b>验证点</b>');
   });
+
+  it('按顺序给多个标注编号', () => {
+    const annotations: PlacedAnnotation[] = [
+      { text: '第一个', box: { x: 0, y: 100, width: 100, height: 20 } },
+      { text: '第二个', box: { x: 0, y: 200, width: 100, height: 20 } },
+    ];
+    const html = annotationHtml(new Uint8Array([1]), { width: 300, height: 300 }, annotations, 1);
+    expect(html).toContain('1. 第一个');
+    expect(html).toContain('2. 第二个');
+  });
 });
 
 describe('fallbackAnnotate', () => {
@@ -155,6 +182,23 @@ describe('fallbackAnnotate', () => {
     expect(pixel(annotated, 80, 40)).toEqual([...WHITE]);
     // 序号落在框上方的一小块区域里。
     expect(hasRed(annotated)).toBe(true);
+  });
+
+  it('两位序号把两个数字都画出来', () => {
+    const source = white(100, 50);
+    const annotations: PlacedAnnotation[] = Array.from({ length: 10 }, (_, index) => ({
+      text: `验证点${String(index + 1)}`,
+      box: { x: 10, y: 10 + index * 4, width: 10, height: 2 },
+    }));
+    const annotated = fallbackAnnotate(source, annotations, 1);
+    // 第 10 条框在 y=46，序号 "10" 画在框上方：第一个数字占 x=13..15，第二个占 x=17..19。
+    let secondDigit = false;
+    for (let y = 40; y <= 44; y += 1) {
+      for (let x = 17; x <= 19; x += 1) {
+        if (pixel(annotated, x, y).join(',') !== WHITE.join(',')) secondDigit = true;
+      }
+    }
+    expect(secondDigit).toBe(true);
   });
 
   it('框贴着图像顶部时序号画进框内', () => {
@@ -181,6 +225,15 @@ describe('screenshotAnnotations', () => {
     expect(() => screenshotAnnotations({ annotations: 'x' } as unknown as Parameters<typeof screenshotAnnotations>[0])).toThrow(
       expect.objectContaining({ code: 'INVALID_ARGUMENT' }),
     );
+  });
+
+  it('拒绝不是对象的 target', () => {
+    expect(() =>
+      screenshotAnnotations({ annotations: [{ target: null, label: '验证点' }] } as unknown as Parameters<typeof screenshotAnnotations>[0]),
+    ).toThrow(expect.objectContaining({ code: 'INVALID_ARGUMENT' }));
+    expect(() =>
+      screenshotAnnotations({ annotations: [{ target: '#x', label: '验证点' }] } as unknown as Parameters<typeof screenshotAnnotations>[0]),
+    ).toThrow(expect.objectContaining({ code: 'INVALID_ARGUMENT' }));
   });
 
   it('拒绝空标签', () => {
