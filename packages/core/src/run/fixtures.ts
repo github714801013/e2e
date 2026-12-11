@@ -32,8 +32,9 @@ import {
 } from '../locator/screen.ts';
 import { engineAppInfo, joinLink, refusesLink } from '../config/app.ts';
 import type { ResolvedAgentConfig, ResolvedConfig, ResolvedTarget } from '../config/resolve.ts';
-import type { App, CommandConfig, Expectable, FixtureScope, RecordingOptions, SetupSession, TestFixtures } from '../types.ts';
+import type { App, AppScreenshotOptions, CommandConfig, Expectable, FixtureScope, RecordingOptions, SetupSession, TestFixtures } from '../types.ts';
 import type { StepRecord, StepRecorder } from './steps.ts';
+import { captureAnnotated, screenshotAnnotations } from './annotations.ts';
 
 export interface ArtifactSink {
   /** Absolute attempt artifact directory, for runner-written artifacts. */
@@ -741,9 +742,13 @@ export function createApp(
         await engine.session.app.back(engine.operation());
       });
     },
-    async screenshot(label?: string): Promise<string> {
+    async screenshot(label?: string, options?: AppScreenshotOptions): Promise<string> {
+      const annotations = screenshotAnnotations(options);
       return steps.run('app', 'app.screenshot', label ?? '', async () => {
-        const relative = await engine.session.artifacts.screenshot(label, engine.operation());
+        const relative =
+          annotations === undefined || annotations.length === 0
+            ? await engine.session.artifacts.screenshot(label, engine.operation())
+            : await captureAnnotated(engine, environment.artifacts.dir, label, annotations);
         environment.steps.attachArtifact(environment.artifacts.register('screenshot', relative));
         return path.join(environment.artifacts.dir, relative);
       });
