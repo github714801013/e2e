@@ -211,6 +211,28 @@ export function createVerdictTool(kind?: 'act' | 'assert'): VerdictTool {
   };
 }
 
+/** One annotation on a saved screenshot, in `locate`'s JSON locator syntax. */
+const screenshotAnnotationSchema = z
+  .object({
+    target: z
+      .object({
+        role: z.string().min(1).optional().describe('ARIA role, e.g. "button", "textbox", "link"'),
+        name: z.string().min(1).optional().describe('Accessible name, with role'),
+        text: z.string().min(1).optional(),
+        label: z.string().min(1).optional(),
+        placeholder: z.string().min(1).optional(),
+        testId: z.string().min(1).optional(),
+        exact: z.boolean().optional().describe('false for substring, case-insensitive matching'),
+      })
+      .strict()
+      .describe("The node to outline, in locate's syntax: exactly one of role, text, label, placeholder, or testId; name narrows a role."),
+    label: z.string().min(1).describe('The verification text drawn beside the outline, numbered in order.'),
+  })
+  .strict();
+
+/** One annotation a session tool passes beside the screenshot path: a target and the text drawn beside it. */
+export type ScreenshotToolAnnotation = z.infer<typeof screenshotAnnotationSchema>;
+
 /** What a tool body runs under; the chassis supplies its loop policy here. */
 export interface GrammarToolOptions {
   /**
@@ -239,10 +261,12 @@ interface GrammarToolSetup extends GrammarToolOptions {
   readonly screen?: ScreenPresenter;
   /**
    * Saves a screenshot to a file, given as the caller wrote it, and returns
-   * the absolute path. With it, `screenshot` takes an optional `path`; `e2e
-   * mcp` sets it, the testing agent does not.
+   * the absolute path. With it, `screenshot` takes an optional `path` and
+   * `annotations`; `e2e mcp` sets it, the testing agent does not.
    */
-  readonly saveScreenshot?: ((file: string) => Promise<string>) | undefined;
+  readonly saveScreenshot?:
+    | ((file: string, annotations?: readonly ScreenshotToolAnnotation[]) => Promise<string>)
+    | undefined;
   /**
    * Offers `type_secret` on every step the surface can fill a secret on, with
    * a description that names no secret, so every act step of a target sends
@@ -648,16 +672,23 @@ export function grammarTools(
       ? // Only looks, like observe: waiting on a save by screenshots is a wait too. The variant that saves a file is not marked.
         markWaitingTool(screenTool({ description, inputSchema: z.object({}), execute: () => inOrder(() => guard(look)) }))
       : screenTool({
-          description: `${description} With path, also saves the masked full-resolution screenshot as a PNG file and returns its absolute path.`,
+          description: `${description} With path, also saves the masked full-resolution screenshot as a PNG file and returns its absolute path; with annotations, each target is outlined and numbered on the saved file.`,
           inputSchema: z.object({
             path: z.string().regex(/\.png$/i, 'a .png file').optional().describe('PNG file to save it to, inside the project and relative to its root, e.g. "screenshots/checkout.png"'),
+            annotations: z
+              .array(screenshotAnnotationSchema)
+              .optional()
+              .describe("Targets to outline on the saved file, each with the text drawn beside it, in locate's syntax. Every target must match exactly one node; one that matches none or several is skipped with a warning."),
           }),
-          execute: ({ path }) =>
+          execute: ({ path, annotations }) =>
             inOrder(() =>
               guard(async () => {
+                if (annotations !== undefined && path === undefined) {
+                  throw new TestError('INVALID_ARGUMENT', 'screenshot annotations need a path: pass path to save the annotated screenshot');
+                }
                 const shown = await look();
                 if (path === undefined) return shown;
-                const saved = `Saved to ${await save(path)}`;
+                const saved = `Saved to ${await save(path, annotations)}`;
                 return typeof shown === 'string' ? `${shown}\n${saved}` : { ...shown, text: `${shown.text}\n${saved}` };
               }),
             ),

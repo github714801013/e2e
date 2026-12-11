@@ -120,6 +120,20 @@ describe('the grammar tools have closed schemas', () => {
     expect(padded.error.issues.map((issue) => issue.code)).toEqual(['unrecognized_keys']);
   });
 
+  it('takes screenshot annotations only beside a path, with locate\'s target syntax', async () => {
+    const schema = schemaOf(grammarTools(fakeExecutorContext().context, { saveScreenshot: async (file) => file }), 'screenshot');
+    const annotations = [{ target: { role: 'button', name: 'Increment' }, label: '计数' }];
+    expect(schema.safeParse({ path: 'screenshots/home.png', annotations }).success).toBe(true);
+    expect(schema.safeParse({ path: 'screenshots/home.png', annotations: [{ target: { role: 'button', name: 'x', path: 'n1' }, label: 'x' }] }).success).toBe(false);
+    expect(schema.safeParse({ path: 'screenshots/home.png', annotations: [{ target: { role: 'button', name: 'x' }, label: '' }] }).success).toBe(false);
+
+    const { context, dispatched } = fakeExecutorContext();
+    const tool = grammarTools(context, { saveScreenshot: async (file) => file })['screenshot']!;
+    const execute = tool.execute! as (input: unknown, options: unknown) => Promise<unknown>;
+    await expect(execute({ annotations }, { toolCallId: 'no-path', messages: [] })).rejects.toThrow('need a path');
+    expect(dispatched).toEqual([]);
+  });
+
   it('scroll_to takes a listed node, a text to reach, or a text with the list to page, never nothing; a device gets the text form alone', () => {
     const full = schemaOf(createGrammarTools(fakeExecutorContext().context), 'scroll_to');
     expect(full.safeParse({ text: 'Row 4322', direction: 'down', target: 'n6' }).success).toBe(true);

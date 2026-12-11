@@ -23,12 +23,13 @@ import type { ExecutorNode, StepExecutorContext } from '@e2e-dev/core/lib/agent/
 import { projectTree, redactNode, type NodeRedaction } from '@e2e-dev/core/lib/agent/observation';
 import { imagePointToViewport } from '@e2e-dev/core/lib/agent/point-tap';
 import { GRAMMAR_TOOL_NAMES } from '@e2e-dev/core/lib/agent/action-names';
-import { grammarTools } from '@e2e-dev/core/lib/agent/primitives';
+import { grammarTools, type ScreenshotToolAnnotation } from '@e2e-dev/core/lib/agent/primitives';
 import type { ScreenPresenter } from '@e2e-dev/core/lib/agent/screen-update';
 import type { LocatorExpression, SemanticNode, TargetSession } from '@e2e-dev/core/lib/engine/surface';
 import { ConfigurationError } from '@e2e-dev/core/lib/internal/errors';
 import { relativeToProjectRoot } from '@e2e-dev/core/lib/internal/paths';
 import { describeExpression, roleQuery, testIdQuery, textQuery } from '@e2e-dev/core/lib/locator/expression';
+import { captureAnnotatedTargets, type ExpressionAnnotation } from '@e2e-dev/core/lib/run/annotations';
 import type { LocatorEngine } from '@e2e-dev/core/lib/locator/engine';
 import type { AgentTool, Role } from '@e2e-dev/core/lib/types';
 import { recordingTools, type RecordingControls } from './recording.ts';
@@ -58,7 +59,8 @@ export interface SessionCatalog {
 export interface CatalogOptions {
   readonly context: StepExecutorContext;
   readonly screen: ScreenPresenter;
-  readonly locator: Pick<LocatorEngine, 'resolveNow' | 'operation'>;
+  /** The locator engine, which also captures the raw screenshot an annotated save composites. */
+  readonly locator: LocatorEngine;
   readonly session: Pick<TargetSession, 'read'> & {
     readonly artifacts: Pick<TargetSession['artifacts'], 'screenshot'>;
   };
@@ -117,7 +119,12 @@ export function createSessionCatalog(options: CatalogOptions): SessionCatalog {
   const { observe: _diffObserve, ...verbs } = grammarTools(context, {
     screen,
     onActionFailed: options.onActionFailed,
-    ...(attemptDir === undefined ? {} : { saveScreenshot: (file: string) => saveScreenshot(options, attemptDir, file) }),
+    ...(attemptDir === undefined
+      ? {}
+      : {
+          saveScreenshot: (file: string, annotations?: readonly ScreenshotToolAnnotation[]) =>
+            saveScreenshot(options, attemptDir, file, annotations),
+        }),
   });
   const recording = options.recorder === undefined ? {} : recordingTools(options.recorder);
   const builtIn: ToolSet = {
@@ -145,13 +152,15 @@ export function createSessionCatalog(options: CatalogOptions): SessionCatalog {
 /**
  * Saves the engine's masked screenshot, the one `app.screenshot` keeps, to
  * `file` resolved against the project root, and returns the absolute path.
- * As with `upload`, a path outside the project or under a hidden directory
- * is refused.
+ * With `annotations`, the same compositor `app.screenshot` uses outlines and
+ * labels each target in the saved file. As with `upload`, a path outside the
+ * project or under a hidden directory is refused.
  */
 async function saveScreenshot(
-  options: Pick<CatalogOptions, 'projectRoot' | 'session' | 'locator' | 'redaction'>,
+  options: Pick<CatalogOptions, 'projectRoot' | 'session' | 'locator' | 'redaction' | 'warn'>,
   attemptDir: string,
   file: string,
+  annotations: readonly ScreenshotToolAnnotation[] | undefined,
 ): Promise<string> {
   const destination = path.resolve(options.projectRoot, file);
   const relative = relativeToProjectRoot(options.projectRoot, destination);
@@ -163,17 +172,21 @@ async function saveScreenshot(
     throw new ConfigurationError('POLICY_DENIED', 'screenshot paths cannot contain a secret value');
   }
 
-  const source = path.join(
-    attemptDir,
-    await options.session.artifacts.screenshot(
-      path.basename(destination, path.extname(destination)),
-      options.locator.operation(),
-    ),
-  );
+  const label = path.basename(destination, path.extname(destination));
+  const captured =
+    annotations === undefined || annotations.length === 0
+      ? await options.session.artifacts.screenshot(label, options.locator.operation())
+      : await captureAnnotatedTargets(options.locator, attemptDir, label, annotatedTargets(annotations), options.warn);
+  const source = path.join(attemptDir, captured);
   mkdirSync(path.dirname(destination), { recursive: true });
   copyFileSync(source, destination);
   rmSync(source, { force: true });
   return destination;
+}
+
+/** The JSON targets as locator expressions, through the same parser the `locate` tool uses. */
+function annotatedTargets(annotations: readonly ScreenshotToolAnnotation[]): ExpressionAnnotation[] {
+  return annotations.map((annotation) => ({ label: annotation.label, expression: locateQuery(annotation.target).expression }));
 }
 
 /**
