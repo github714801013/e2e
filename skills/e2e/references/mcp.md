@@ -195,11 +195,14 @@ Everything a session does is a catalog tool run through
 - `run_code`: runs a test body's lines on the live session (below).
 - `test_lines`: every test line printed or passed so far, in order, as a
   draft test body.
-- `screenshot` (masked pixels; secure fields only), the point tools
-  (`tap_at`, `type_at`, ...) after a screenshot, each with the test line of
-  the listed control it acted on (or `screen.tapAt` for a bare tap), or
-  `No test line:` and why, `start_recording` and `stop_recording`, and the
-  project's own tools.
+- `screenshot` (masked pixels; secure fields only). With `path` it also
+  saves the full-resolution PNG; with `annotations` (only beside `path`),
+  each `{ target, label }` in `locate`'s syntax gets a numbered red box and
+  label on the saved file, and a target that matches none or several is
+  skipped with a warning. The point tools (`tap_at`, `type_at`, ...) follow
+  a screenshot, each with the test line of the listed control it acted on
+  (or `screen.tapAt` for a bare tap), or `No test line:` and why,
+  `start_recording` and `stop_recording`, and the project's own tools.
 
 A secret whose name starts with `<target>.` belongs to that target; the
 session's opening text names the target it is on, so use the prefix that
@@ -239,7 +242,8 @@ return await rows.allTextContents();
 Await each line: a failure nothing awaited fails the call, and an uncaught
 one stops the code. Take a single action by node id instead when you want
 the `Test line:` it prints. Use `screenshot` when the task is about how the
-screen looks: `run_code` reads the accessibility tree, not pixels.
+screen looks: `run_code` reads the accessibility tree, not pixels. To hand
+someone a marked-up capture, save it with `path` and `annotations`.
 
 ## Workflow
 

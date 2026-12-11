@@ -133,6 +133,13 @@ Captures a redacted evidence screenshot and returns its path.
 
 ```ts
 const shot = await app.screenshot('after-checkout');
+
+const annotated = await app.screenshot('checkout', {
+  annotations: [
+    { target: screen.getByRole('button', 'Place order'), label: '提交订单' },
+    { target: screen.getByRole('heading', 'Order summary'), label: '订单摘要' },
+  ],
+});
 ```
 
 - The file is an attempt artifact under `screenshots/`. The returned path is
@@ -143,8 +150,40 @@ const shot = await app.screenshot('after-checkout');
 - `label` names the step and joins the file name.
 - A screenshot taken while the page navigates captures the document showing.
 
+#### Annotations
+
+`annotations` draws each target on the saved file: a red box around the
+element, and a red label with white text above it, numbered in order
+(`1.`, `2.`, ...). A label wraps at the box's width; when the box has no room
+above it, the label is drawn inside the box and cut with `…` at the image
+edge. Text uses the system font stack, so Chinese labels render without
+configuration. The page itself is never changed.
+
+- Each `target` must be a `Locator` created by the same `screen`, and must
+  match exactly one visible node with a box. A target that matches nothing,
+  matches several nodes, comes from another screen, or sits completely
+  outside the viewport is skipped with a warning; the other annotations and
+  the screenshot are still saved. A partly visible target is clipped to the
+  image.
+- The viewport and each box are read before and after the capture. If one
+  moved, the screenshot is taken once more; a target whose box moved again is
+  skipped, as above.
+- A `label` must be a non-empty string.
+- Without `annotations`, or with an empty array, the capture takes the
+  existing path: no image is read and no compositor runs.
+- The compositor renders with a headless Chromium, found through
+  `PLAYWRIGHT_BROWSERS_PATH` or the platform Playwright cache. When it is
+  missing or fails, the file still gets red boxes and numbers, without label
+  text, and the run warns; the test does not fail. Any other compositing
+  failure warns and leaves the plain screenshot.
+- Only the saved file is annotated.
+  [`locator.screenshot`](/reference/screen#screenshot) and the screenshots
+  the agent reads while acting (the `screenshot` pixel tool and `vision`
+  evidence) carry no annotations.
+
 | Throws | When |
 | --- | --- |
+| `INVALID_ARGUMENT` | `annotations` is not an array of `{ target, label }`, a `label` is empty or not a string, a `target` is not a locator, or an entry has an unknown field. |
 | `UNSUPPORTED_CAPABILITY` | The engine takes no screenshots. |
 | `POLICY_DENIED` | On iOS and Android, a secure field on screen has no bounds to mask. |
 | `ENGINE_FAILURE` | The capture failed. |
@@ -215,9 +254,18 @@ export interface App {
   restart(): Promise<void>;
   clearState(): Promise<void>;
   back(): Promise<void>;
-  screenshot(label?: string): Promise<string>;
+  screenshot(label?: string, options?: AppScreenshotOptions): Promise<string>;
   startRecording(options?: RecordingOptions): Promise<void>;
   stopRecording(): Promise<readonly [RecordedVideo, ...RecordedVideo[]]>;
+}
+
+export interface AppScreenshotOptions {
+  readonly annotations?: readonly ScreenshotAnnotation[];
+}
+
+export interface ScreenshotAnnotation {
+  readonly target: Locator;
+  readonly label: string;
 }
 
 export interface RecordingOptions {

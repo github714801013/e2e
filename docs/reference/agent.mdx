@@ -442,6 +442,10 @@ The built-in agent offers these tools:
 - Coordinates refer to the latest screenshot. The model must take a
   screenshot before it uses a point tool, and should prefer node ids for
   listed controls.
+- The testing agent's `screenshot` takes no arguments and writes no file, so
+  it has no `path` or `annotations`. To outline and label a saved
+  screenshot, use [`app.screenshot`](/reference/app#screenshot) or the
+  [MCP session's `screenshot`](/reference/mcp#screenshot) with `path`.
 - `type_at`, `press_at`, and `select_at` check each point against the tree.
   A point on a listed control gets the same policy checks and
   [replay cache](/cache) recording as an action by id. A `tap_at` or
