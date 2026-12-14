@@ -47,6 +47,12 @@ export interface TestOptions {
    * one of `session` does. Innermost wins.
    */
   sessions?: readonly string[];
+  /**
+   * Whether the target's shared login session is restored for this test.
+   * Defaults to true; `false` leaves the test signed out, for one that tests
+   * the login flow itself. A test naming `session` never uses the shared one.
+   */
+  sharedSession?: boolean;
   /** Extra context for agent steps; layers are concatenated outermost first. */
   agentContext?: string;
   /**

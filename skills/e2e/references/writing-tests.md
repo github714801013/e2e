@@ -318,6 +318,9 @@ test.setup('sign in', { sessions: ['admin'] }, async ({ app, screen, session }) 
   and `screen` are test fixtures on every engine, so UI setup goes in
   `beforeEach`. Naming a test fixture in a suite hook is a
   `COLLECTION_ERROR`.
+- `sharedSession: false` opts a test out of the target's shared login
+  (topic `setup`, Shared sign-in); setup tests and tests naming a
+  `session` never use it.
 - `test.skip`, `test.fixme`, `test.fail`, `test.slow`, `test.setTimeout`, `test.step`,
   `test.for`, `serial` and `parallel` groups, and every test option:
   Full reference: docs/reference/test.mdx.
@@ -376,7 +379,11 @@ values the config's services yield (topic `setup`); `browser` from
 `@e2e-dev/web`, `device` from `@e2e-dev/mobile`, `desktop` from
 `@e2e-dev/desktop`, `electron` from `@e2e-dev/electron`; `session` only in `test.setup`. `app` opens the app
 (`open(path?)`, `back()`, `restart()`, `clearState()`), takes screenshots,
-and records video. Full reference: docs/fixtures.mdx, docs/reference/app.mdx,
+and records video. `app.screenshot(label, { annotations: [{ target, label }] })`
+draws a numbered red box and label on the saved PNG for each target, a
+`Locator` from the same screen; a target that matches none or several is
+skipped with a warning, and `locator.screenshot` takes no annotations. Full
+reference: docs/fixtures.mdx, docs/reference/app.mdx,
 docs/reference/request.mdx.
 
 ## Locators
@@ -511,6 +518,13 @@ describe('dashboard', { session: 'admin' }, () => {
   (`SESSION_CONTRACT` otherwise).
 - A session holds cookies, local storage, and IndexedDB for one run; server
   state is not part of it.
+- A target declaring `session` signs in by itself and keeps the state between
+  runs: the runner restores and checks it before `beforeEach`, so every test
+  starts signed in with no setup test and no option. `sharedSession: false`
+  opts one test out; setup tests and tests naming a `session` are always
+  outside it. The runner stops the run (`SESSION_LOGIN_FAILED`,
+  `SESSION_CHECK_FAILED`) when the target's `login` or `check` fails. Topic
+  `setup`, Shared sign-in.
 - Credentials live in the config, values in the environment:
 
 ```ts

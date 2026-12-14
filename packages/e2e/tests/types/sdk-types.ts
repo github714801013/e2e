@@ -23,6 +23,7 @@ import {
   type APIRequest,
   type WebResponse,
   type App,
+  type AppScreenshotOptions,
   type ArtifactStore,
   type AsyncExpectation,
   type Context as TestContext,
@@ -45,6 +46,7 @@ import {
   type RunExitCode,
   type RunStatus,
   type Screen,
+  type ScreenshotAnnotation,
   type Secret,
   type StepExecutor,
   type StepExecutorContext,
@@ -62,7 +64,9 @@ import {
   type EachRegistrar,
   type Unique,
   type CacheStore,
+  type Credential,
   type ExecutorObservation,
+  type SessionFixtures,
   type ValueExpectation,
   type StandardSchemaV1,
   afterAll,
@@ -140,7 +144,10 @@ import {
   list,
   type ListedPair,
   type ListOptions,
+  type ListResult,
   run,
+  runDynamic,
+  type DynamicRun,
   type RunEventSink,
   type RunOptions,
   type RunResult,
@@ -272,6 +279,15 @@ customExecutorObservation.keyboardVisible satisfies boolean | undefined;
 ({ targets: [{ name: 'api' }] }) satisfies E2EConfig;
 // @ts-expect-error a target's platform is its engine's; the target declares none
 ({ targets: [{ engine, platform: 'ios' }] }) satisfies E2EConfig;
+// A target carries at most one shared login: an account, a sign-in, and a check.
+declare const sharedLogin: NonNullable<Target['session']>;
+sharedLogin.account satisfies string;
+sharedLogin.login satisfies (fixtures: SessionFixtures, credential: Credential) => Promise<void>;
+sharedLogin.check satisfies (fixtures: SessionFixtures, credential: Credential) => Promise<boolean>;
+// @ts-expect-error check answers whether the state still works, not a replacement
+({ ...sharedLogin, check: async () => 'yes' }) satisfies Target['session'];
+// @ts-expect-error login is what signs in; check alone cannot
+({ account: 'admin', check: async () => true }) satisfies Target['session'];
 // @ts-expect-error specVersion is gone; the runner version is the format version
 ({ targets, specVersion: '0.1' }) satisfies E2EConfig;
 // A target takes its platform from its engine.
@@ -1024,6 +1040,25 @@ void (appFixture.screenshot({ clip: { x: 0, y: 0, width: 320, height: 200 } }) s
 void appFixture.screenshot({ path: 'home.png' });
 // @ts-expect-error a clip is a rectangle in CSS pixels
 void appFixture.screenshot({ clip: { x: 0, y: 0 } });
+
+// app.screenshot takes annotations beside its label: each one a Locator and the text drawn with it.
+declare const screenshotOptions: AppScreenshotOptions;
+declare const screenshotAnnotations: readonly ScreenshotAnnotation[];
+void (appFixture.screenshot('checkout', screenshotOptions) satisfies Promise<string>);
+void (appFixture.screenshot('checkout', { annotations: screenshotAnnotations }) satisfies Promise<string>);
+void (
+  appFixture.screenshot('checkout', {
+    annotations: [{ target: screen.getByRole('button', 'Place order'), label: '提交订单' }],
+  }) satisfies Promise<string>
+);
+// @ts-expect-error an annotation needs the label drawn beside its target
+void appFixture.screenshot('checkout', { annotations: [{ target: screen.getByRole('button', 'Place order') }] });
+// @ts-expect-error the label is text, not a number
+void appFixture.screenshot('checkout', { annotations: [{ target: screen.getByRole('button', 'Place order'), label: 1 }] });
+// @ts-expect-error a target is a Locator, not a selector string
+void appFixture.screenshot('checkout', { annotations: [{ target: '#place-order', label: '提交订单' }] });
+// @ts-expect-error annotations are an array of annotation objects
+void appFixture.screenshot('checkout', { annotations: '提交订单' });
 
 // Coordinate input: a viewport point on screen, a node-relative one on a locator.
 declare const point: import('../../src/index.ts').Point;
@@ -1961,6 +1996,9 @@ test.extend<{}, {}, typeof disabledServiceConfig>()('reads a service set to unde
 // A test, a group, and a call each pin a configured agent by name.
 test('as the buyer', { agent: 'buyer' }, async () => {});
 test('traced on retries', { trace: 'on-all-retries', video: 'retain-on-failure' }, async () => {});
+test('signed out for the login flow', { sharedSession: false }, async () => {});
+// @ts-expect-error sharedSession is a boolean
+test('unsigned', { sharedSession: 'no' }, async () => {});
 test.describe('untraced', { trace: 'off' }, () => {});
 // @ts-expect-error a test's trace is a mode
 test('traced', { trace: 'all' }, async () => {});
@@ -2278,6 +2316,20 @@ void explore({ forceSignal: new AbortController().signal });
 // @ts-expect-error outcomes do not expose live resolved configuration
 exploreResult.config;
 
+/** 动态入口仅支持固定目标和文件配置，提交不能改变并发。 */
+declare const dynamicRun: DynamicRun;
+void (runDynamic({ target: 'web', config: 'e2e.config.ts' }) satisfies DynamicRun);
+void (runDynamic({ target: 'web', maxWorkers: 2 }) satisfies DynamicRun);
+void (dynamicRun.result satisfies Promise<RunResult>);
+void dynamicRun.submit({ jobId: 'one', files: ['tests/a.e2e.ts'] });
+void dynamicRun.seal();
+// @ts-expect-error 动态执行必须指定固定目标
+void runDynamic({});
+// @ts-expect-error 动态执行使用文件配置
+void runDynamic({ target: 'web', config: { targets } });
+// @ts-expect-error 作业不能设置 Worker 上限
+void dynamicRun.submit({ jobId: 'one', files: ['tests/a.e2e.ts'], workers: 2 });
+
 // `e2e/runner` lists a selection in process. `config` is a path or a config value; `grep` is RegExp[].
 void list({
   cwd: '.', config: 'e2e.config.ts', files: ['tests/a.e2e.ts'], tags: ['smoke'], tagMode: 'all', excludeTags: ['slow'],
@@ -2286,6 +2338,11 @@ void list({
 } satisfies ListOptions);
 void list({ config: { targets } });
 void list({ sinceLastRun: true } satisfies ListOptions);
+// A listing can report a file it could not collect instead of failing.
+void list({ prefix: 'tests/oa-m', allowUncollected: true });
+declare const listResult: ListResult;
+listResult.uncollected satisfies readonly { file: string; reason: string }[];
+listResult.targetApps satisfies readonly { name: string; url?: string }[];
 void isE2EError(new ConfigurationError('NO_TESTS', 'none'));
 // @ts-expect-error grep is an array of RegExp, not strings
 void list({ grep: ['plain'] });

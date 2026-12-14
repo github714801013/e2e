@@ -6,7 +6,7 @@
  */
 
 import type { expectationBrand, targetAnnotation } from './internal/brands.ts';
-import type { CredentialConfig, Secret, SecretConfig } from './config/secrets.ts';
+import type { Credential, CredentialConfig, Secret, SecretConfig } from './config/secrets.ts';
 import type { Unique } from './params.ts';
 import type { RecordedAction } from './cache/trace.ts';
 import type { PROJECT_TOOL_EVENT_PREFIX } from './agent/action-names.ts';
@@ -777,6 +777,14 @@ export interface Locator extends Omit<Screen, 'tree' | 'debug' | 'pause' | 'keyb
   nth(index: number): Locator;
 }
 
+/** 一条截图批注：目标元素的定位器，以及画在它旁边的验证点文字。 */
+export interface ScreenshotAnnotation {
+  /** 目标元素；必须是本屏幕创建的 Locator。 */
+  readonly target: Locator;
+  /** 标签文字，必须是非空字符串。 */
+  readonly label: string;
+}
+
 export interface App {
   /**
    * The resolved base URL of the target's app, with the port the run
@@ -806,6 +814,8 @@ export interface App {
   /**
    * Captures a redacted evidence screenshot and returns its absolute path:
    * the viewport, the whole page with `fullPage`, or the part `clip` keeps.
+   * With `annotations`, each target gets a red box and a numbered label on
+   * the screenshot itself; the page is never changed.
    */
   screenshot(label?: string, options?: AppScreenshotOptions): Promise<string>;
   screenshot(options: AppScreenshotOptions): Promise<string>;
@@ -847,6 +857,8 @@ export interface AppScreenshotOptions {
    * the page to grow to it.
    */
   clip?: ScreenshotClip;
+  /** 要画在截图上的批注；省略或空数组时走原有的截图路径。仅用于 `app.screenshot` 的视口截图。 */
+  readonly annotations?: readonly ScreenshotAnnotation[];
 }
 
 /** How `app.startRecording` names its file. */
@@ -979,6 +991,34 @@ export interface TestFixtures {
    * function called in the process that started the services.
    */
   readonly services: Readonly<Record<string, unknown>>;
+}
+
+/** The fixtures a target's shared login hooks work with. */
+export interface SessionFixtures extends TestFixtures {
+  /**
+   * Fixtures the target's engine contributes, such as `browser` on a web
+   * target, built when the hooks first read them. Untyped here: a config
+   * cannot know its engine's fixture types, so the hooks declare the ones
+   * they use.
+   */
+  readonly [name: string]: unknown;
+}
+
+/**
+ * A login shared by every test on a target, kept across runs: the runner
+ * restores its saved browser or device state before a test, asks `check`
+ * whether it still works, and calls `login` under an exclusive lock when it
+ * does not. The state is keyed by the app's identity, its environment, the
+ * account, and the target's name, so two targets for the same app and account
+ * keep separate logins and renaming a target signs it in once more.
+ */
+export interface TargetSessionConfig {
+  /** The `credentials` account this session signs in as; its password is never readable. */
+  readonly account: string;
+  /** Signs the app in. The runner serializes concurrent logins for the same app and account. */
+  login(fixtures: SessionFixtures, credential: Credential): Promise<void>;
+  /** Whether the current session is still signed in; `false` makes the test log in again first. */
+  check(fixtures: SessionFixtures, credential: Credential): Promise<boolean>;
 }
 
 export type PassOptions = {
@@ -1121,9 +1161,13 @@ export interface AppConfig {
    * Base URL of an addressable app: `app.open()` opens it and relative
    * navigation resolves against it. WHATWG-normalized; no userinfo, query, or
    * fragment; a missing scheme becomes `https://`, or `http://` for a
-   * loopback host. Plain HTTP is accepted for loopback hosts only. A `file:`
-   * URL names one file on this machine, with no host, that a locally
-   * launched browser opens; navigation then stays in its directory. A loopback URL with port 0 requires a runner-managed server.
+   * loopback host. Plain HTTP is accepted for loopback and private network
+   * hosts only. A `file:` URL names one file on this machine, with no host,
+   * that a locally launched browser opens; navigation then stays in its
+   * directory. A URL on
+   * `127.0.0.1` or `[::1]` with port 0 asks the run for a free port for
+   * `command`, handed to it as `{port}`; without a command nothing would
+   * serve it, so that is `INVALID_CONFIG`.
    */
   url?: string | undefined;
   /**
@@ -1229,6 +1273,12 @@ export interface Target<Services = Readonly<Record<string, unknown>>> {
   engine: EngineHandle;
   /** The app under test: what it is, where it is served, and the command that starts it. */
   app?: TargetApp<Services>;
+  /**
+   * A login shared by every test on this target, kept across runs. The app
+   * must declare a URL, checked at config load; the engine's storage
+   * capability is checked when the first test uses the session.
+   */
+  session?: TargetSessionConfig;
   /**
    * Which attempts on this target keep a trace, in place of the config's
    * `trace`; `--trace` and a test's own `trace` win over it.

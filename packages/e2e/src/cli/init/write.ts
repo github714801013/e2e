@@ -24,6 +24,7 @@ const GITIGNORE_ENTRIES = [
   '.e2e/ctrf.json',
   '.e2e/logs/',
   '.e2e/videos/',
+  '.e2e/http-jobs/',
 ];
 
 /** A project file init creates or rewrites whole. */

@@ -146,7 +146,7 @@ async function bootedWorker(engine: EngineHandle, host: Omit<TargetWorkerHost, '
   const pair = {
     test: BOOT_TEST, target, agent: 'default', repeat: 0, disposition: 'run', skip: undefined,
     options: {
-      timeout: 30_000, retries: 0, platforms: undefined, targets: undefined, session: undefined, sessions: [],
+      timeout: 30_000, retries: 0, platforms: undefined, targets: undefined, session: undefined, sessions: [], sharedSession: true,
       agents: ['default'], agentContext: undefined, skipReason: undefined, expectedFailure: undefined,
       serial: false, trace: undefined, video: undefined,
     },

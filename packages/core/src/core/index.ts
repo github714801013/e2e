@@ -48,6 +48,7 @@ export type {
   ScreenCoordinate,
   ScreenMatcher,
   ScreenPoint,
+  ScreenshotAnnotation,
   ScreenshotClip,
   Secret,
   SelectOption,

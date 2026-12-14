@@ -51,7 +51,8 @@ export interface ServeOptions {
   readonly onSessionEnd?: ((summary: McpSessionSummary, client: McpClient | undefined) => void) | undefined;
 }
 
-const INSTRUCTIONS = `e2e is a local-first end-to-end test runner. This server drives an app live: an e2e project's app (its e2e.config.ts), or, with no project, the app open_session names by engine.
+/** The instructions every MCP server sends: the same for stdio and HTTP. */
+export const MCP_INSTRUCTIONS = `e2e is a local-first end-to-end test runner. This server drives an app live: an e2e project's app (its e2e.config.ts), or, with no project, the app open_session names by engine.
 To use a desktop app on this computer for the user (open it, click, type, read a result), no project is needed: open_session {engine: "@e2e-dev/desktop", app: {bundleId: "<app>"}}. The session reads the app's controls as text, so it needs no screenshot, and in most apps it works in the background, leaving the user's pointer and keyboard free.
 open_session returns a session ID and the session's tools. call {tool, args} runs one of those tools; call {tool: "observe"} lists the screen. close_session when done.
 Several sessions can be open at once, so each parallel agent can open its own browser or device. Pass the session ID from open_session to tools, call, and close_session.
@@ -63,7 +64,7 @@ type LogLevel = 'info' | 'warning' | 'error';
 export async function serveMcp(options: ServeOptions): Promise<number> {
   const server = new McpServer(
     { name: 'e2e', title: 'e2e', version: options.version },
-    { capabilities: { logging: {}, tools: {}, resources: {} }, instructions: INSTRUCTIONS },
+    { capabilities: { logging: {}, tools: {}, resources: {} }, instructions: MCP_INSTRUCTIONS },
   );
   let disconnected = false;
   const log = (level: LogLevel, message: string): void => {
@@ -96,6 +97,7 @@ export async function serveMcp(options: ServeOptions): Promise<number> {
       {
         description: spec.description,
         inputSchema: spec.inputSchema,
+        ...(spec.outputSchema === undefined ? {} : { outputSchema: spec.outputSchema }),
         annotations: { readOnlyHint: spec.readOnly, openWorldHint: spec.openWorld },
       },
       (args, ctx) => {

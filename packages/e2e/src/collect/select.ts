@@ -23,6 +23,8 @@ export interface ResolvedTestOptions {
   readonly session: string | undefined;
   /** The saved sessions the test starts more contexts from (`context.create({ session })`), innermost layer's list; `[]` when it names none. */
   readonly sessions: readonly string[];
+  /** Whether the target's shared login is restored; false for a login-flow test. */
+  readonly sharedSession: boolean;
   readonly agentContext: string | undefined;
   /**
    * The configured agents the test runs as, one pair (and one result) each,
@@ -146,6 +148,7 @@ export function resolveOptions(test: CollectedTest, config: ResolvedConfig): Res
   let targets: readonly string[] | undefined;
   let session: string | undefined;
   let sessions: readonly string[] = [];
+  let sharedSession = true;
   let pin: readonly string[] | undefined;
   let skipReason: string | undefined;
   let fail: TestOptions['fail'];
@@ -162,6 +165,7 @@ export function resolveOptions(test: CollectedTest, config: ResolvedConfig): Res
     if (layer.targets !== undefined) targets = layer.targets;
     if (layer.session !== undefined) session = layer.session;
     if (layer.sessions !== undefined) sessions = layer.sessions;
+    if (layer.sharedSession !== undefined) sharedSession = layer.sharedSession;
     if (layer.agent !== undefined) pin = typeof layer.agent === 'string' ? [layer.agent] : layer.agent;
     if (layer.agentContext !== undefined) agentContextParts.push(layer.agentContext);
     if (layer.skip !== undefined && layer.skip !== false) {
@@ -216,6 +220,7 @@ export function resolveOptions(test: CollectedTest, config: ResolvedConfig): Res
     targets,
     session,
     sessions,
+    sharedSession,
     agents: effectiveAgents(test, pin, config.agentNames),
     agentContext: agentContextParts.length === 0 ? undefined : agentContextParts.join('\n'),
     skipReason: skipReason === undefined ? undefined : recordedText(skipReason, staticSecretLedger(config.allSecrets).redact, 8192),

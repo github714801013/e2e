@@ -2146,9 +2146,9 @@ test('signs in with the emailed code', async ({ app, agent, screen }) => {
 
       try {
         const opening = await host.open({});
-        const id = sessionId(opening);
+        const id = sessionId(opening.text);
 
-        expect(opening).toContain('- record {what}: Records a line through the alpha service.');
+        expect(opening.text).toContain('- record {what}: Records a line through the alpha service.');
         expect(await host.catalog(id, 'record')).toContain('Records a line through the alpha service.');
         expect((await record(host, id, 'from mcp')).content).toEqual([{ type: 'text', text: 'http://alpha.test 8' }]);
       } finally {
@@ -2173,7 +2173,7 @@ test('signs in with the emailed code', async ({ app, agent, screen }) => {
       }));
 
       try {
-        const id = sessionId(await host.open({}));
+        const id = sessionId((await host.open({})).text);
 
         await expect(host.open({})).rejects.toMatchObject({ code: 'INVALID_CONFIG', cause: expect.objectContaining({ message: 'alpha is not ready' }) });
         expect((await record(host, id, 'after')).content).toEqual([{ type: 'text', text: 'http://alpha.test 5' }]);
@@ -2193,17 +2193,17 @@ test('signs in with the emailed code', async ({ app, agent, screen }) => {
       const appStart = `app start ${port} http://alpha.test`;
 
       expect(eventLines(project)).toEqual(['start alpha', 'start beta', 'env', appStart]);
-      expect(first).toContain('Services: alpha, beta.');
+      expect(first.text).toContain('Services: alpha, beta.');
 
       const second = await host.open({});
 
       expect(eventLines(project)).toEqual(['start alpha', 'start beta', 'env', appStart, 'env']);
 
-      await host.close('done', sessionId(first));
+      await host.close('done', sessionId(first.text));
 
       expect(eventLines(project)).toEqual(['start alpha', 'start beta', 'env', appStart, 'env']);
 
-      await host.close('done', sessionId(second));
+      await host.close('done', sessionId(second.text));
 
       expect(eventLines(project)).toEqual(['start alpha', 'start beta', 'env', appStart, 'env', 'app stop', 'stop beta', 'stop alpha']);
     });
@@ -2225,7 +2225,7 @@ test('reads a service', async ({ services }) => {
 
       const opening = await host.open({ test: 'tests/reads.e2e.ts' });
 
-      expect(opening).toMatch(/passed/);
+      expect(opening.text).toMatch(/passed/);
 
       await host.closeAll('done');
 
@@ -2245,7 +2245,7 @@ test('reads a service', async ({ services }) => {
       const port = await freePort();
       const { project, host } = mcpProject(port);
 
-      const id = sessionId(await host.open({}));
+      const id = sessionId((await host.open({})).text);
 
       const result = await host.call(
         id,
@@ -2295,7 +2295,7 @@ test('reads a service', async ({ services }) => {
         maxSessions: 1,
       });
 
-      await host.close('done', sessionId(await host.open({})));
+      await host.close('done', sessionId((await host.open({})).text));
 
       expect(reads).toEqual(['start ada apiKey', 'stop ada apiKey']);
     });
@@ -2304,9 +2304,9 @@ test('reads a service', async ({ services }) => {
       const port = await freePort();
       const { project, host } = mcpProject(port);
 
-      await host.close('done', sessionId(await host.open({})));
+      await host.close('done', sessionId((await host.open({})).text));
 
-      const id = sessionId(await host.open({}));
+      const id = sessionId((await host.open({})).text);
       const result = await host.call(id, 'run_code', { code: "return await services.alpha.record('again');" }, { signal: new AbortController().signal });
 
       await host.closeAll('done');

@@ -276,6 +276,8 @@ export function resolveConfig(raw: ProjectConfig, options: ConfigOptions): Resol
   }
 
   const recordings = runRecordings(raw, cli);
+  // A target's shared login names one of the accounts, so credentials resolve before targets; the secrets resolve again below with the targets' basic-auth passwords.
+  const { credentials } = resolveSecrets(raw, env);
   const fullyParallel = optionalBoolean(raw.fullyParallel, 'fullyParallel');
   const targets = resolveTargets(raw.targets, options.projectRoot, (target, where) => {
     // Read before the flag is consulted, so a broken value fails with or without it.
@@ -285,7 +287,7 @@ export function resolveConfig(raw: ProjectConfig, options: ConfigOptions): Resol
       video: targetRecording(recordings.video, target.video, `${where} video`, 'video'),
       fullyParallel: cli.fullyParallel ?? own ?? fullyParallel ?? false,
     };
-  });
+  }, credentials);
   const tests = normalizeTests(raw.tests, options.projectRoot);
 
   const timeout = timerMs(raw.timeout, 'timeout') ?? 120_000;
@@ -321,7 +323,7 @@ export function resolveConfig(raw: ProjectConfig, options: ConfigOptions): Resol
   const artifactStore = resolveArtifactStore(raw);
 
   const projectId = resolveProjectId(raw.projectId, options.projectRoot);
-  const { credentials, secrets, allSecrets } = resolveSecrets(raw, env, basicAuthPasswords(targets));
+  const { secrets, allSecrets } = resolveSecrets(raw, env, basicAuthPasswords(targets));
   checkBasicAuthSecrets(targets, secrets, credentials);
   const { agents, agentNames, agent } = resolveAgents(raw.agents, cli.agents);
   const limits = runLimits(agents.values());
@@ -821,7 +823,7 @@ function resolveProjectId(explicit: string | undefined, projectRoot: string): st
 type SecretConfig = Pick<ProjectConfig, 'credentials' | 'secrets'>;
 type ResolvedSecrets = Pick<ResolvedConfig, 'credentials' | 'secrets' | 'allSecrets'>;
 
-function resolveSecrets(raw: SecretConfig, env: NodeJS.ProcessEnv, passwords: readonly BasicAuthPassword[]): ResolvedSecrets {
+function resolveSecrets(raw: SecretConfig, env: NodeJS.ProcessEnv, passwords: readonly BasicAuthPassword[] = []): ResolvedSecrets {
   const { values, missing, invalid } = collectSecrets(raw, env, passwords);
   const problem = missing[0] ?? invalid;
   if (problem !== undefined) throw problem.cause;

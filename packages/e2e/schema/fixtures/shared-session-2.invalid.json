@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "shared-session-2",
+  "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "account": "",
+  "engine": { "name": "playwright", "version": "1.61.1" },
+  "platform": "web",
+  "appIdentity": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "createdAt": "2026-10-29T00:00:00.000Z",
+  "state": {
+    "algorithm": "A256GCM",
+    "iv": "AAAAAAAAAAAAAAAA",
+    "tag": "AAAAAAAAAAAAAAAAAAAAAA==",
+    "ciphertext": "AAAA"
+  }
+}

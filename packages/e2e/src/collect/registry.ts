@@ -419,6 +419,7 @@ const TEST_OPTION_KEYS: readonly string[] = Object.keys({
   agent: true,
   trace: true,
   video: true,
+  sharedSession: true,
 } satisfies Record<keyof TestOptions, true>);
 
 /** The keys `test.setup()` takes beside `sessions`, which registration lifts out first. */
@@ -432,6 +433,7 @@ const SETUP_OPTION_KEYS: readonly string[] = Object.keys({
   agent: true,
   trace: true,
   video: true,
+  sharedSession: true,
 } satisfies Record<Exclude<keyof SetupOptions, 'sessions'>, true>);
 
 /** The keys `test.describe()` takes. */
@@ -452,6 +454,7 @@ const DESCRIBE_OPTION_KEYS: readonly string[] = Object.keys({
   serial: true,
   parallel: true,
   only: true,
+  sharedSession: true,
 } satisfies Record<keyof DescribeOptions, true>);
 
 /** The option a `describe` variant sets on its group: `describe.fail` sets `fail`, `describe.only` sets `only`. */

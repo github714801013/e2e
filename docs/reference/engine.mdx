@@ -469,6 +469,10 @@ before workers, app commands, and the run's clock start. A host that runs in
 one process (`launch`, `e2e mcp`) calls it too, with
 `maxWorkers: 1`.
 
+A dynamic `runDynamic` run provisions `slots` from the configured cap and the engine's declared cap, so jobs added during the run can scale up.
+Workers still start on demand, and a smaller `workers` cap returned by `prepare` keeps applying.
+A static run still shrinks slots to the initially selected work units.
+
 ```ts
 async prepare({ maxWorkers, signal, onEvent }) {
   onEvent({ type: 'notice', message: 'booting devices' });

@@ -17,9 +17,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { decodePng } from '@e2e-dev/core/lib/internal/image';
 import { startFixtureApp, type FixtureApp } from '../helpers/fixture-app.ts';
 import { createProject, type FixtureProject } from '../helpers/run-project.ts';
+import { annotationPixels, savedScreenshotPath } from '../helpers/screenshot-annotations.ts';
 
 const PACKAGE_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const CLI = path.join(PACKAGE_ROOT, 'dist', 'cli', 'bin.js');
@@ -41,7 +43,7 @@ console.log('config loaded');
 export default {
   targets,
   credentials: { admin: { username: 'admin', password: 'admin-pass' } },
-  secrets: { apiKey: 'sk-live-SUPERSECRET-0000' },
+  secrets: { apiKey: 'sk-live-SUPERSECRET-0000', 'web.secondary-password': 'secondary-Pa55' },
 } satisfies E2EConfig;
 `;
 
@@ -405,6 +407,60 @@ describe('e2e mcp', { timeout: 120_000 }, () => {
       expect(existsSync(path.join(project.dir, '.e2e', 'shot.png'))).toBe(false);
     }
 
+    // A saved screenshot can outline targets, each labelled, in locate's syntax.
+    const annotated = await call('screenshot', {
+      path: 'shots/annotated.png',
+      annotations: [
+        { target: { role: 'button', name: 'Increment' }, label: '计数按钮' },
+        { target: { role: 'link', name: 'About' }, label: '关于链接' },
+        { target: { text: 'Home' }, label: '标题' },
+        { target: { label: 'Email' }, label: '邮箱标签' },
+        { target: { placeholder: 'you@example.test' }, label: '邮箱占位' },
+        { target: { testId: 'items' }, label: '列表' },
+        { target: { role: 'button', name: 'Increment', exact: false }, label: '模糊匹配' },
+      ],
+    });
+    expect(annotated.isError, annotated.text).toBe(false);
+    expect(annotated.images).toBe(1);
+    const annotatedFile = savedScreenshotPath(annotated.text);
+    expect(annotatedFile).toMatch(/[\\/]shots[\\/]annotated\.png$/);
+    const annotatedImage = await decodePng(readFileSync(annotatedFile));
+    // The saved file is the engine's full-resolution capture, not the 0.6-scaled image the model sees.
+    expect({ width: annotatedImage.width, height: annotatedImage.height }).toEqual({ width: 1280, height: 720 });
+    expect(annotationPixels(annotatedImage)).toBeGreaterThan(50);
+
+    // A target that matches no node or several is skipped with a warning, and the screenshot still saves.
+    const skipped = await call('screenshot', {
+      path: 'shots/skipped.png',
+      annotations: [
+        { target: { text: 'Duplicated' }, label: '多匹配' },
+        { target: { testId: 'missing-target' }, label: '不存在' },
+        { target: { role: 'button', name: 'Increment' }, label: '有效' },
+      ],
+    });
+    expect(skipped.isError, skipped.text).toBe(false);
+    const skippedFile = savedScreenshotPath(skipped.text);
+    expect(annotationPixels(await decodePng(readFileSync(skippedFile)))).toBeGreaterThan(50);
+    await vi.waitFor(() => {
+      expect(stderr).toContain('annotation 1 ("多匹配") was skipped');
+      expect(stderr).toContain('annotation 2 ("不存在") was skipped');
+    });
+
+    // Annotations without a path are refused before anything is captured or saved.
+    const noPath = await call('screenshot', { annotations: [{ target: { role: 'button', name: 'Increment' }, label: '没有路径' }] });
+    expect(noPath.isError).toBe(true);
+    expect(noPath.text).toMatch(/^INVALID_ARGUMENT: .*need a path/);
+    expect(noPath.images).toBe(0);
+
+    // An empty list takes the plain save path, drawing nothing.
+    const plain = await call('screenshot', { path: 'shots/plain.png' });
+    expect(plain.isError, plain.text).toBe(false);
+    const empty = await call('screenshot', { path: 'shots/empty-annotations.png', annotations: [] });
+    expect(empty.isError, empty.text).toBe(false);
+    const plainFile = savedScreenshotPath(plain.text);
+    const emptyFile = savedScreenshotPath(empty.text);
+    expect(annotationPixels(await decodePng(readFileSync(emptyFile)))).toBe(annotationPixels(await decodePng(readFileSync(plainFile))));
+
     for (const url of ['javascript:alert(1)', 'file:///etc/passwd', 'view-source:file:///etc/passwd', 'VIEW-SOURCE:http://example.test/', 'about:srcdoc']) {
       const denied = await call('navigate', { url });
       expect(denied.isError, url).toBe(true);
@@ -449,10 +505,12 @@ describe('e2e mcp', { timeout: 120_000 }, () => {
     expect(unknown.isError).toBe(true);
     expect(unknown.text).toContain('UNKNOWN_TARGET');
 
+    // A config file exists here, and an engine session opens without reading it.
     const named = await invoke('open_session', { engine: '@e2e-dev/web', app: { url: app.url } });
-    expect(named.isError).toBe(true);
-    expect(named.text).toContain('INVALID_ARGUMENT');
-    expect(named.text).toContain(`${path.join(project.dir, 'e2e.config.ts')} exists; leave engine out`);
+    expect(named.isError, named.text).toBe(false);
+    expect(named.text).toMatch(/\n\nScreen: revision b\d+, path \/, \d+ nodes, not listed\..*$/);
+    const namedClosed = await invoke('close_session');
+    expect(namedClosed.isError, namedClosed.text).toBe(false);
 
     const absent = await invoke('open_session', { config: 'missing.config.ts' });
     expect(absent.isError).toBe(true);
@@ -485,6 +543,7 @@ describe('e2e mcp', { timeout: 120_000 }, () => {
     const opened = await invoke('open_session');
     expect(opened.isError, opened.text).toBe(false);
     expect(opened.text).toContain('Secrets: "apiKey"');
+    expect(opened.text).toContain('Secrets whose names start with "web." belong to this target.');
 
     // A generic secret fills any editable input, so the engine projects the
     // value the way it does for every non-secure field.
@@ -642,14 +701,14 @@ describe('e2e mcp', { timeout: 120_000 }, () => {
 
       const opened = await open({ engine: '@e2e-dev/web', app: { url: app.url } });
       expect(opened.isError, opened.text).toBe(false);
-      expect(opened.text).toMatch(/^Session \S+ open on target "web" \(platform web, engine web [^)]+\), headless; no config file: one target on @e2e-dev\/web, every other setting at its default\./);
+      expect(opened.text).toMatch(/^Session \S+ open on target "web" \(platform web, engine web [^)]+\), headless; engine session: one target on @e2e-dev\/web, every other setting at its default; the project config is not read\./);
       expect(opened.text).toMatch(/\n\nScreen: revision b\d+, path \/, \d+ nodes, not listed\..*$/);
       const closed = (await other.callTool({ name: 'close_session', arguments: {} })) as { isError?: boolean };
       expect(closed.isError).not.toBe(true);
 
       const dual = await open({ engine: 'dual-engine', app: { url: app.url } });
       expect(dual.isError, dual.text).toBe(false);
-      expect(dual.text).toMatch(/^Session \S+ open on target "web" \(platform web, engine web [^)]+\), headless; no config file: one target on dual-engine, every other setting at its default\./);
+      expect(dual.text).toMatch(/^Session \S+ open on target "web" \(platform web, engine web [^)]+\), headless; engine session: one target on dual-engine, every other setting at its default; the project config is not read\./);
       expect(dual.text).toMatch(/\n\nScreen: revision b\d+, path \/, \d+ nodes, not listed\..*$/);
       const closedDual = (await other.callTool({ name: 'close_session', arguments: {} })) as { isError?: boolean };
       expect(closedDual.isError).not.toBe(true);

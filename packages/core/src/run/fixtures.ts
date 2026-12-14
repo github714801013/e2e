@@ -34,6 +34,7 @@ import { launchesPinnedApp } from '../config/targets.ts';
 import type { Context } from '../types/context.ts';
 import type { AgentTool, App, AppScreenshotOptions, CommandConfig, FixtureScope, RecordingOptions, SetupSession, TestContext, TestFixtures } from '../types.ts';
 import type { StepRecord, StepRecorder } from './steps.ts';
+import { captureAnnotated, screenshotAnnotations } from './annotations.ts';
 
 export interface ArtifactSink {
   /** Absolute attempt artifact directory, for runner-written artifacts. */
@@ -843,8 +844,15 @@ export function createApp(
     },
     async screenshot(labelOrOptions?: string | AppScreenshotOptions, options?: AppScreenshotOptions): Promise<string> {
       const call = parseAppScreenshotCall(labelOrOptions, options);
+      const annotations = screenshotAnnotations(typeof labelOrOptions === 'object' ? labelOrOptions : options);
+      if (annotations !== undefined && annotations.length > 0 && (call.region.fullPage || call.region.clip !== undefined)) {
+        throw new TestError('INVALID_ARGUMENT', 'app.screenshot() annotations apply to the viewport screenshot; drop fullPage and clip to annotate');
+      }
       return steps.run('app', 'app.screenshot', describeAppScreenshot(call), async () => {
-        const relative = await captureAppScreenshot(engine, environment.artifacts.dir, call);
+        const relative =
+          annotations === undefined || annotations.length === 0
+            ? await captureAppScreenshot(engine, environment.artifacts.dir, call)
+            : await captureAnnotated(engine, environment.artifacts.dir, call.label, annotations);
         environment.steps.attachArtifact(environment.artifacts.register('screenshot', relative));
         return path.join(environment.artifacts.dir, relative);
       });

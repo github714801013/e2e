@@ -61,6 +61,53 @@ CI=1 npx e2e run            # the CI defaults, locally
   run before the next and close every host first; overlaps reject with
   `RUNNER_BUSY` (docs/reference/runner.mdx).
 
+`list` takes the same files and selection flags (`--config`, `--target`,
+`--tag`, `--tag-mode`, `--exclude-tag`, `--grep`, `--grep-invert`,
+`--changed-since`, `--last-failed`, `--shard`, `--pass-with-no-tests`,
+`--allow-uncollected`),
+prints one line per test-target pair, `file › title [target] #tag`, skipped
+pairs ending in ` (skipped: <reason>)`, and starts no app, engine, or
+worker. With `--changed-since`, the configured filters run as for `run`; a
+pair one left out ends in ` (left out by <filter>: <reason>)`. `--reporter json` prints
+`{ "projectRoot": "<absolute dir>", "pairs": [...], "targets": [...], "uncollected": [...] }`, naming a skip or left-out reason `reason` and the
+filter that left a pair out `filter`; every `file` is relative to `projectRoot`.
+`targets` lists each selected target as `{ name, url }`, with `url` omitted
+for a target without an app address, so a caller can pick one by page
+address. `uncollected` lists every discovered file collection could not read
+(`{ file, reason }`), whatever `--prefix` selected: `--prefix` only keeps a
+failure outside it from failing the call, and `--allow-uncollected` keeps a
+selected file's failure there too.
+
+`import { list } from 'e2e/runner'` returns that selection plus `projectRoot`,
+the pairs a filter removed, positional arguments that matched no file, the
+selected target names, their app URLs (`targetApps`), and `uncollected`.
+
+```bash
+npx e2e list tests/signup.e2e.ts --tag smoke --reporter json
+```
+
+`import { run } from 'e2e/runner'` executes the suite and returns its report
+without exiting the caller. Pass `cwd`, `config`, and `files` to select the
+project and tests, and `changedSince` to run the configured test filters on
+the change since that ref;
+`onEvent` receives progress and `interruptSignal` cancels
+with teardown. A runtime config uses one in-process worker. Await each run
+before starting the next and close every host first; overlaps reject with
+`RUNNER_BUSY`.
+
+`import { explore } from 'e2e/runner'` runs one exploration the same way:
+`cwd`, `config`, `goal`, `target`, `agent`, `session`, `maxSteps`, and
+`timeoutMs` as `e2e explore` takes them, plus `onEvent` and
+`interruptSignal`. It resolves with the run's result and `explore`, the
+record of the steps, findings, and why it ended. A goal or budget out of
+range, an unknown target or agent, or an agent with no model rejects before
+it starts (`INVALID_CONFIG`, `UNKNOWN_TARGET`, `MODEL_UNAVAILABLE`); branch
+on `isE2EError(error)` and `error.code`. It shares `run`'s reservation.
+
+`runDynamic({ target, config? })` starts a run from a file config that keeps accepting jobs.
+`submit({ jobId, files })` returns the job's result ids, `seal()` stops accepting, and `result` waits for cleanup and returns the combined report.
+An authentication setup runs once per run, repeat submissions execute independently, and workers start on demand under the configured cap.
+
 Full reference: docs/reference/cli.mdx.
 
 ## The replay cache

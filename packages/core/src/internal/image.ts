@@ -150,6 +150,15 @@ export async function resizePng(bytes: Uint8Array, size: ImageSize): Promise<Uin
 const UNDECODABLE: ReadonlySet<unknown> = new Set(['ERR_UNSUPPORTED_FORMAT', 'ERR_IMAGE_DECODE']);
 
 /** The part of `box` inside the image, on whole pixels; undefined when none of it is. */
+/** The part of `box` inside a viewport of `size`, in the viewport's units; undefined when none of it is. */
+export function visiblePart(box: ImageBox, size: { readonly width: number; readonly height: number }): ImageBox | undefined {
+  const x = Math.max(0, box.x);
+  const y = Math.max(0, box.y);
+  const width = Math.min(size.width, box.x + box.width) - x;
+  const height = Math.min(size.height, box.y + box.height) - y;
+  return width > 0 && height > 0 ? { x, y, width, height } : undefined;
+}
+
 export function clipBox(image: Pick<RgbaImage, 'width' | 'height'>, box: ImageBox): ImageBox | undefined {
   const x0 = Math.max(0, Math.round(box.x));
   const y0 = Math.max(0, Math.round(box.y));

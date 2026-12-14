@@ -5,7 +5,10 @@ import path from 'node:path';
 import { discoverConfig, loadConfigModule, missingConfigError } from '../config/load.ts';
 import { isCiMode, type CliOverrides, type ResolvedTarget } from '@e2e-dev/core/lib/config/resolve';
 import { resolveConfig, type ResolvedRunConfig, type RunCliOverrides } from '../config/resolve-run.ts';
-import { collect, collectInMemory, collectSetups, type Collection } from '../collect/collect.ts';
+import type { ResolvedConfig } from '@e2e-dev/core/lib/config/resolve';
+import { collect, collectInMemory, collectSetups, type Collection, type UncollectedFile } from '../collect/collect.ts';
+import { DynamicRunInput, type PendingSubmission } from './dynamic-input.ts';
+import { DynamicPlan, dynamicAdditions } from './dynamic-plan.ts';
 import type { ModuleRegistration } from '../collect/registry.ts';
 import {
   consumesSession,
@@ -25,6 +28,7 @@ import {
   InfrastructureError,
   E2EError,
   errorMessage,
+  isE2EError,
   exitCodeForCategory,
   serializeError,
   type ErrorPhase,
@@ -34,6 +38,7 @@ import { AiTraceCollector, AiTraceRecorder, registerAiTraceRecorder } from '@e2e
 import { DebugTrace } from '@e2e-dev/core/lib/internal/debug';
 import { printableUrl } from '@e2e-dev/core/lib/internal/urls';
 import { resultId, timestamp, uuidv7 } from '@e2e-dev/core/lib/internal/ids';
+import { withAbort } from '@e2e-dev/core/lib/internal/time';
 import type { ExploreProgress } from '../explore/progress.ts';
 import { statusOf, buildReport, projectSource, type Report1Document, type ReportChanges, type ReportExplore, type ReportFilter, type ReportSystemLoad } from '../report/build.ts';
 import { agentStepTable } from '../report/debug-steps.ts';
@@ -170,6 +175,11 @@ export interface RunOptions {
    */
   assertionTimeout?: number | undefined;
   /**
+   * A ceiling on the config's `workers` for one dynamic run (`runDynamic`).
+   * Unlike `workers`, it never raises concurrency above what the project asks.
+   */
+  maxWorkers?: number | undefined;
+  /**
    * Stops the run once this many tests have failed (`--max-failures`): the
    * tests running end as interrupted, the rest are skipped with cause
    * `failure-limit`, and the exit code is the failures' own.
@@ -284,6 +294,8 @@ export interface RunOptions {
    * reporter writes to the terminal past it.
    */
   processOutput?: RunnerOutput | undefined;
+  /** 持续接收同一次 Run 的作业，只供公开动态入口使用。 */
+  dynamicInput?: DynamicRunInput | undefined;
 }
 
 /**
@@ -320,6 +332,25 @@ export interface InMemoryExplore {
   subscribe(listener: (progress: ExploreProgress) => void): void;
 }
 
+/**
+ * Collects one dynamic submission. A project can hold thousands of scripts,
+ * and importing every discovered file for each submission exhausts the heap,
+ * so only the files the submission names are imported. A test that consumes a
+ * session whose setup lives in another file still needs the full collection:
+ * when the named files alone produce no setup for it, collect everything as
+ * a normal run does.
+ */
+async function collectSubmission(
+  config: ResolvedConfig,
+  files: readonly string[],
+  graph: string | undefined,
+): Promise<Collection> {
+  const named = await collect(config, files, graph, undefined, false, true);
+  const produced = new Set(named.tests.flatMap((test) => test.sessions));
+  const needsSetup = named.tests.some((test) => test.options.session !== undefined && !produced.has(test.options.session));
+  return needsSetup ? collect(config, files, graph) : named;
+}
+
 /** How long a reporter's `onRunFinished` may take before the run stops waiting for it. */
 const REPORTER_TIMEOUT_MS = 60_000;
 
@@ -354,6 +385,24 @@ export interface ListOptions
   config?: string | E2EConfig | undefined;
   /** Target names (`--target`). An unknown name is `UNKNOWN_TARGET`. */
   targets?: readonly string[] | undefined;
+  /**
+   * A literal path prefix (`--prefix`): only discovered files it starts with
+   * are selected, so an unrelated file that fails to collect does not fail
+   * the call.
+   */
+  prefix?: string | undefined;
+  /**
+   * Keep a selected file's collection failure in `uncollected` instead of
+   * failing the call (`--allow-uncollected`), a listing that reports what it
+   * could not read rather than returning nothing.
+   */
+  allowUncollected?: boolean | undefined;
+  /**
+   * Import only the files `files` or `prefix` select (`--imports-named`),
+   * instead of every discovered file. A session a selected test consumes must
+   * then have its setup file named too; collection fails otherwise.
+   */
+  importsNamed?: boolean | undefined;
 }
 
 /**
@@ -389,21 +438,43 @@ export interface ListedPair {
 }
 
 /** The selection `list` returns. */
+/** A selected target and the app address a caller picks it by. */
+export interface ListedTarget {
+  readonly name: string;
+  /** The app's base URL; omitted for a target without one, such as a device app. */
+  readonly url?: string;
+}
+
 export interface ListResult {
+  /**
+   * Absolute path of the project root the config resolved. Every pair's `file`
+   * is relative to it, which differs from `cwd` when the config is found above
+   * a subdirectory the caller started in.
+   */
+  readonly projectRoot: string;
   /** One pair per test, target, and agent, in selection order, filtered pairs included. */
   readonly pairs: readonly ListedPair[];
   /** Positional arguments, as written, that selected no discovered file. */
   readonly unmatched: readonly string[];
   /** Selected target names, in config order. */
   readonly targets: readonly string[];
+  /** Each selected target with its app's base URL, so a caller can pick one by address; never credentials. */
+  readonly targetApps: readonly ListedTarget[];
+  /**
+   * Discovered files the collection could not read, with the reason. Empty
+   * unless a narrowed prefix or `allowUncollected` kept them out of the way.
+   */
+  readonly uncollected: readonly UncollectedFile[];
 }
 
 /**
  * Collects and selects like `e2e list` and stops there: no app process, no
  * engine prepare, no worker. Every pair is returned, filtered ones included,
  * in selection order, one per test, target, and agent; repeats are not
- * expanded. `unmatched` is the positional arguments that selected no file,
- * `targets` the selected target names in config order. An empty selection
+ * expanded. `projectRoot` is where the config resolved and every `file` is
+ * relative to it; `unmatched` is the positional arguments that selected no
+ * file, `targets` the selected target names in config order, `targetApps`
+ * those names with each app's base URL for picking a target by address. An empty selection
  * throws `NO_TESTS` unless `passWithNoTests`. Config, collection, and
  * selection failures throw the same classified error `run` records; the
  * public `list` on `e2e/runner` redacts it and drops its cause. Each
@@ -436,7 +507,14 @@ export async function listSelection(options: ListOptions, notice: (message: stri
     return loaded;
   };
   const config = await (processOutput === undefined ? loadConfig() : processOutput.withholdDuring(loadConfig));
-  const collection = await collect(config, runOptions.files);
+  const collection = await collect(
+    config,
+    runOptions.files,
+    undefined,
+    runOptions.prefix,
+    runOptions.allowUncollected === true,
+    options.importsNamed === true,
+  );
   const inputs = await selectionInputs(runOptions, config);
   const first = select(collection, config, inputs.filters, runOptions.passWithNoTests !== undefined ? { passWithNoTests: runOptions.passWithNoTests } : {});
   // With `sinceLastRun`, `list` reads the last run's record and writes none: only a run settles a test.
@@ -444,9 +522,15 @@ export async function listSelection(options: ListOptions, notice: (message: stri
   const selection =
     since === undefined ? first : (await filterSelection(first, { config, collection, selectionFilters: inputs.filters, since, signal: new AbortController().signal, notice })).selection;
   return {
+    projectRoot: config.projectRoot,
     pairs: selection.pairs.map((pair) => toListedPair(config.projectRoot, pair)),
     unmatched: collection.unmatchedPositionals,
     targets: selection.perTarget.map((entry) => entry.target.name),
+    targetApps: selection.perTarget.map(({ target }) => ({
+      name: target.name,
+      ...(target.app.base === undefined ? {} : { url: target.app.base.href }),
+    })),
+    uncollected: collection.uncollected,
   };
 }
 
@@ -477,7 +561,7 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
   // The workers start with this environment, so a key only it holds is redacted here too, before the config loads.
   registerProviderKeys(env);
   warnOfNodeDebug();
-  const runId = uuidv7();
+  const runId = options.dynamicInput?.runId ?? uuidv7();
   /** The fresh module graph this run's config and test files load in, when `freshGraph` asks for one. */
   const graph = options.freshGraph === true ? `run-${runId}` : undefined;
   /**
@@ -987,6 +1071,17 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
       return result;
     };
 
+    const dynamic = options.dynamicInput;
+    const first =
+      dynamic === undefined
+        ? undefined
+        : await withAbort(dynamic.take(), interrupted, () => new InfrastructureError('CANCELLED', 'the dynamic run was interrupted')).catch((cause: unknown) => {
+            // 尚未提交作业时的取消只结束 Run，不算运行故障。
+            if (isE2EError(cause) && cause.code === 'CANCELLED') return undefined;
+            throw cause;
+          });
+    if (dynamic !== undefined && first === undefined) return;
+
     // Collection comes first and starts no process: a collection failure or
     // NO_TESTS is reported before any dev server boots or browser downloads.
     let planned: { collection: Collection; filters: SelectionFilters; selection: Selection };
@@ -995,7 +1090,9 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
         debug.time('collect', async () => {
           const collection =
             options.tests === undefined
-              ? await collect(config, options.files, graph)
+              ? dynamic === undefined
+                ? await collect(config, first?.files ?? options.files, graph)
+                : await collectSubmission(config, first?.files ?? [], graph)
               : collectInMemory(
                   config.projectRoot,
                   options.tests.file,
@@ -1020,11 +1117,31 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
         }),
       );
     } catch (cause) {
+      first?.reject(cause);
       recordFailure(cause, 'collection');
       return;
     }
     const { collection } = planned;
-    let selection = planned.selection;
+    const dynamicPlan = dynamic === undefined ? undefined : new DynamicPlan(collection.tests);
+    let selection: Selection;
+    try {
+      selection =
+        dynamicPlan === undefined
+          ? planned.selection
+          : dynamicPlan.append(
+              planned.selection,
+              new Set(collection.files.filter((file) => file.selected).map((file) => file.file)),
+            );
+    } catch (cause) {
+      // The first submission never passes through `dynamicAdditions`, so its
+      // rejection has to be settled here; the run then idles out without work.
+      if (first === undefined) throw cause;
+      first.reject(cause);
+      selection = {
+        pairs: [],
+        perTarget: planned.selection.perTarget.map(({ target }) => ({ target, pairs: [] })),
+      };
+    }
     if (!interrupted.aborted) {
       for (const skipped of collection.uncollected) {
         const why = options.tests === undefined ? 'which no positional selected' : 'collected only for its setup tests';
@@ -1076,10 +1193,10 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
     // there is none in either case.
     const workerConfigPath = options.rawConfig === undefined && options.tests === undefined ? config.configPath : undefined;
     const inProcess = workerConfigPath === undefined;
-    const runWorkers = inProcess ? 1 : config.workers;
+    const runWorkers = inProcess ? 1 : Math.min(config.workers, options.maxWorkers ?? config.workers);
     // The work units, built once: the same plans tell each engine's `prepare`
     // how many worker slots to provision and the scheduler what to dispatch.
-    let plans = buildWorkPlans(selection, collection, config.projectRoot, runWorkers, options.tests?.file);
+    let plans = dynamicPlan?.plans(selection, collection, config.projectRoot, runWorkers) ?? buildWorkPlans(selection, collection, config.projectRoot, runWorkers, options.tests?.file);
     // A run with nothing to run (the filters left nothing, or
     // --pass-with-no-tests on an empty selection) still reports, but
     // prepares no engine and starts no app.
@@ -1113,6 +1230,7 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
             engines,
             { runId, projectRoot: config.projectRoot, signal: interrupted, headed: options.headed ?? false, notice },
             emit,
+            dynamic !== undefined,
           ),
         );
         // A target `prepare` gave fewer workers had its files cut again; the order is theirs to take anew.
@@ -1284,9 +1402,30 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
     pendingNonRun = [];
     // Sampled around the scheduler alone, so setup and app startup do not count as test load.
     const loadMonitor = startSystemLoadMonitor();
-    appExitTargets = await debug.time('scheduler', () =>
+    const append = async (request: PendingSubmission): Promise<readonly TargetWorkPlan[]> => {
+      const stopped = (): boolean => interrupted.aborted || dynamic!.isStopped;
+      if (stopped()) throw new InfrastructureError('CANCELLED', 'the dynamic run was interrupted');
+      const nextCollection = await collectSubmission(config, request.files, graph);
+      // 收集中途结束的运行不能再把任务塞进已经停下的调度器。
+      if (stopped()) throw new InfrastructureError('CANCELLED', 'the dynamic run was interrupted');
+      const nextSelection = select(nextCollection, config, { targetIds: targets.map((target) => target.name) });
+      const submitted = new Set(nextCollection.files.filter((file) => file.selected).map((file) => file.file));
+      const accepted = dynamicPlan!.append(nextSelection, submitted);
+      const additions = dynamicPlan!.plans(accepted, nextCollection, config.projectRoot, runWorkers);
+      const total = dynamicPlan!.selection(selection);
+      emit({ type: 'plan-updated', total: total.pairs.length, files: plannedFiles(total) });
+      dynamicPlan!.accept(request, accepted);
+      return additions;
+    };
+    const stopInput = (): void => dynamic?.stop();
+    interrupted.addEventListener('abort', stopInput, { once: true });
+    if (interrupted.aborted) stopInput();
+    if (first !== undefined) dynamicPlan!.accept(first, selection);
+    try {
+      appExitTargets = await debug.time('scheduler', () =>
       runUnits({
         plans,
+        ...(dynamic === undefined ? {} : { additions: dynamicAdditions(dynamic, append) }),
         workers: runWorkers,
         ...(options.maxFailures === undefined ? {} : { maxFailures: options.maxFailures }),
         ...(timeLimit === undefined ? {} : { timeLimit }),
@@ -1309,8 +1448,9 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
           },
           onRunError: recordRunError,
           onRunAbort: abortRun,
-          onFailureLimit: stopEarly,
+          onFailureLimit: (failures, limit) => { stopInput(); stopEarly(failures, limit); },
           onTimeLimit: () => {
+            stopInput();
             stoppedEarly = true;
           },
           onHoldChange: (total, heldSince) => {
@@ -1333,19 +1473,23 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
           onAiTrace: (snapshot) => aiTrace?.merge(snapshot),
         },
       }),
-    ).finally(() => {
-      const measured = loadMonitor.stop();
-      systemLoad =
-        measured === undefined
-          ? undefined
-          : applyLoadWarning(
-              measured,
-              ranUnstable(
-                [...results, ...serialGroups],
-                runErrors.map(({ error }) => error),
-              ),
-            );
-    });
+      ).finally(() => {
+        const measured = loadMonitor.stop();
+        systemLoad =
+          measured === undefined
+            ? undefined
+            : applyLoadWarning(
+                measured,
+                ranUnstable(
+                  [...results, ...serialGroups],
+                  runErrors.map(({ error }) => error),
+                ),
+              );
+      });
+    } finally {
+      interrupted.removeEventListener('abort', stopInput);
+      dynamic?.stop();
+    }
   };
 
   // The interrupt bridge is armed for the whole body — app startup, collection,
@@ -1418,6 +1562,7 @@ async function prepareEngines(
   engines: PreparedEngines,
   scope: PrepareScope,
   emit: (fact: RunEventFact) => void,
+  dynamic = false,
 ): Promise<TargetWorkPlan[]> {
   const prepared: TargetWorkPlan[] = [];
   for (const plan of plans) {
@@ -1430,7 +1575,7 @@ async function prepareEngines(
     const step: SetupStep = { kind: 'prepare', target: target.name, engine: engine.name };
     emit({ type: 'setup', step, state: 'started' });
     const startedMs = Date.now();
-    const slots = plannedSlots(plan, runWorkers);
+    const slots = dynamic ? runWorkers : plannedSlots(plan, runWorkers);
     const workers = await engines.prepare(target, slots, scope);
     prepared.push(withPreparedWorkers(plan, slots, workers));
     if (!scope.signal.aborted) {
@@ -1468,9 +1613,10 @@ interface SelectionInputs {
 }
 
 /**
- * What `loadRunConfig`, `selectionInputs`, and `validateRunOptions` read.
- * `run` passes `RunOptions`; `list` translates the public bag into these
- * (`config` string to `configPath`, object to `rawConfig`, `targets` to `targetIds`).
+ * What `loadRunConfig`, `selectionInputs`, and `validateRunOptions` read, plus
+ * the `prefix` `listSelection` passes to collection. `run` passes `RunOptions`;
+ * `list` translates the public bag into these (`config` string to `configPath`,
+ * object to `rawConfig`, `targets` to `targetIds`).
  */
 type SelectionRunOptions = Pick<
   RunOptions,
@@ -1493,7 +1639,14 @@ type SelectionRunOptions = Pick<
   | 'maxFailures'
   | 'maxDuration'
   | 'repeatEach'
->;
+> & {
+  /** A literal path prefix, from `list`'s `--prefix`, that narrows collection. */
+  prefix?: string | undefined;
+  /** From `list`'s `--allow-uncollected`: keep a failure out of the way instead of failing. */
+  allowUncollected?: boolean | undefined;
+  /** From `list`'s `--imports-named`: import only the files the listing names. */
+  importsNamed?: boolean | undefined;
+};
 
 /**
  * The public `list` and `run` bag as the options config loading and
@@ -1504,11 +1657,12 @@ type SelectionRunOptions = Pick<
 export function toSelectionRunOptions(options: ListOptions): SelectionRunOptions & Pick<RunOptions, 'cwd' | 'env'> {
   const {
     config, targets, cwd, files, tags, tagMode, excludeTags, grep, grepInvert, lastFailed, shard, changedSince, sinceLastRun,
-    passWithNoTests, output, env, ...unlisted
+    passWithNoTests, output, env, prefix, allowUncollected, importsNamed, ...unlisted
   } = options;
   unlisted satisfies Record<string, never>;
   return {
     cwd, files, tags, tagMode, excludeTags, grep, grepInvert, lastFailed, shard, changedSince, sinceLastRun, passWithNoTests, output, env,
+    prefix, allowUncollected, importsNamed,
     ...(typeof config === 'string' ? { configPath: config } : {}),
     ...(config !== undefined && typeof config !== 'string' ? { rawConfig: config } : {}),
     ...(targets !== undefined ? { targetIds: targets } : {}),

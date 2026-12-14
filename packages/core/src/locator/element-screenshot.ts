@@ -4,6 +4,7 @@ import { rmSync } from 'node:fs';
 import type { LocatorExpression, SemanticNode, ViewportSize } from '../engine/surface.ts';
 import { asEngineError, TestError } from '../internal/errors.ts';
 import { cutScreenshotFile } from '../internal/screenshot-region.ts';
+import { visiblePart } from '../internal/image.ts';
 import { pollReads, type ReadWindow } from '../internal/time.ts';
 import { artifactFile, requireScreenshot } from '../run/artifacts.ts';
 import { isNodeVisible, locatorDetails, translateLocatorError, type LocatorEngine } from './engine.ts';
@@ -98,13 +99,4 @@ export async function captureMatch(
 
 function sameBox(a: Box, b: Box): boolean {
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
-}
-
-/** The part of `box` inside a viewport of `size`, in the viewport's units; undefined when none of it is. */
-function visiblePart(box: Box, size: ViewportSize): Box | undefined {
-  const x = Math.max(0, box.x);
-  const y = Math.max(0, box.y);
-  const width = Math.min(size.width, box.x + box.width) - x;
-  const height = Math.min(size.height, box.y + box.height) - y;
-  return width > 0 && height > 0 ? { x, y, width, height } : undefined;
 }

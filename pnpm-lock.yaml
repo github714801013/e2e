@@ -762,6 +762,9 @@ importers:
       '@jridgewell/remapping':
         specifier: 2.3.5
         version: 2.3.5
+      '@modelcontextprotocol/client':
+        specifier: 2.5.0
+        version: 2.5.0
       '@modelcontextprotocol/server':
         specifier: 2.5.0
         version: 2.5.0
@@ -823,9 +826,6 @@ importers:
       '@e2e-dev/web':
         specifier: workspace:*
         version: link:../web
-      '@modelcontextprotocol/client':
-        specifier: 2.5.0
-        version: 2.5.0
       '@openrouter/ai-sdk-provider':
         specifier: 3.1.0
         version: 3.1.0(ai@7.1.4(zod@4.6.7))(zod@4.6.7)

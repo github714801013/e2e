@@ -16,7 +16,7 @@ export interface AppScreenshotCall {
 }
 
 const API = 'app.screenshot()';
-const OPTION_KEYS = ['fullPage', 'clip'] as const;
+const OPTION_KEYS = ['fullPage', 'clip', 'annotations'] as const;
 
 /** Checks the arguments of `app.screenshot(label?, options?)` or `app.screenshot(options)`; `INVALID_ARGUMENT` before anything is captured. */
 export function parseAppScreenshotCall(labelOrOptions: unknown, maybeOptions: unknown): AppScreenshotCall {

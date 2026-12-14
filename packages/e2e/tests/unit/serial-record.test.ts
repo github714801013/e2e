@@ -26,6 +26,7 @@ const OPTIONS: ResolvedTestOptions = {
   platforms: undefined, targets: undefined,
   session: undefined,
   sessions: [],
+  sharedSession: true,
   agents: ['default'],
   agentContext: undefined,
   skipReason: undefined,
