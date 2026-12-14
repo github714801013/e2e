@@ -5,7 +5,7 @@ import type { Browser, Dialog, Route } from 'playwright-core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { PlaywrightSurface } from '../../src/surface.ts';
 import { createBrowser } from '../../src/browser.ts';
-import { appAt, call, openHandle, startWorker, testStep, type OpenedHandle } from '../helpers/harness.ts';
+import { appAt, call, openHandle, startWorker, testScreen, testStep, type OpenedHandle } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
 const acquire = vi.hoisted(() => vi.fn());
@@ -85,7 +85,7 @@ it.each(['dialog', 'route'] as const)('keeps a late %s failure on the handle tha
     surface.dialogs.add(async () => { await waiting; throw new Error('old handler failed'); });
     pending = surface.dialogs.dispatch({ type: () => 'confirm', message: () => 'old', dismiss: async () => undefined } as unknown as Dialog);
   } else {
-    const fixture = createBrowser(surface, testStep(), (url) => url).browser;
+    const fixture = createBrowser(surface, testStep(), (url) => url, testScreen()).browser;
     await fixture.route('**/*', async () => { await waiting; throw new Error('old handler failed'); });
     pending = registered!({
       request: () => ({ postData: () => null, url: () => 'https://example.test/', method: () => 'GET', headers: () => ({}) }),

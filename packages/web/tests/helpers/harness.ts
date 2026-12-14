@@ -14,7 +14,9 @@ import {
   type EngineOpenOptions,
   type EngineStartOptions,
   type EngineStepFactory,
+  type Screen,
 } from '@e2e-dev/core/engine';
+import { createScreen, type ScreenContext } from '@e2e-dev/core/lib/locator/screen';
 import { createBrowser, type Browser } from '../../src/browser.ts';
 import { web, type WebEngine } from '../../src/engine.ts';
 import type { WebOptions } from '../../src/options.ts';
@@ -153,7 +155,12 @@ export function testStep(steps: RecordedStep[] = [], timeouts: StepTimeouts = {}
   };
 }
 
+/** A core screen over no engine, for members that build locators without reading the page. */
+export function testScreen(): Screen {
+  return createScreen({ engine: { session: {}, screen: undefined } } as unknown as ScreenContext);
+}
+
 /** The deprecated `browser` over `handle`, whose members `context` shares, its steps recorded in `steps`. */
 export function browserOf(handle: PlaywrightSurface, steps: RecordedStep[] = [], timeouts: StepTimeouts = {}): Browser {
-  return createBrowser(handle, testStep(steps, timeouts), urlResolver(handle.worker.app)).browser;
+  return createBrowser(handle, testStep(steps, timeouts), urlResolver(handle.worker.app), testScreen()).browser;
 }

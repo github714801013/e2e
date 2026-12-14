@@ -13,7 +13,7 @@ import type { Browser, BrowserName, WebEngine, WebOptions } from '../../src/inde
 import type { PlaywrightSurface } from '../../src/surface.ts';
 import { startFixtureApp, type FixtureApp } from '../helpers/fixture-app.ts';
 import { closeRemoteChrome, launchRemoteChrome, type RemoteChrome } from '../helpers/cdp-host.ts';
-import { appAt, browserOf, call, openHandle, startWorker, testStep, type OpenedHandle } from '../helpers/harness.ts';
+import { appAt, browserOf, call, openHandle, startWorker, testScreen, testStep, type OpenedHandle } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
 /** What the page itself knows of its browser's version: the full one on Chromium, the user agent's elsewhere. */
@@ -119,12 +119,16 @@ describe('browser identity over CDP', () => {
 describe('what a handle adds to context', () => {
   it('puts the browser members on context flat, names the browser in metadata, and keeps browser as the deprecated alias', async () => {
     await withBrowser({}, async (browser, { opened }) => {
-      const extension = opened.handle.extend(testStep());
+      const extension = opened.handle.extend(testStep(), testScreen());
       const members: Record<string, unknown> = { ...extension.context };
       expect(typeof members['goto']).toBe('function');
       expect(typeof members['cookies']).toBe('function');
       expect(members).not.toHaveProperty('name');
       expect(members).not.toHaveProperty('version');
+      expect(members).not.toHaveProperty('locator');
+      expect(members).not.toHaveProperty('frameLocator');
+      expect(typeof extension.aliases?.browser.locator).toBe('function');
+      expect(typeof extension.aliases?.browser.frameLocator).toBe('function');
       expect({ ...extension.metadata }).toEqual({ browser: browser.name, version: browser.version });
       expect(extension.aliases?.browser.name).toBe('chromium');
       // `expect(context)` and `expect(browser)` reach the same matchers.

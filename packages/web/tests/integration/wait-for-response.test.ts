@@ -6,7 +6,7 @@ import { withTimeout, type EngineStepFactory } from '@e2e-dev/core/engine';
 import type { PlaywrightSurface } from '../../src/surface.ts';
 import { createBrowser, type Browser, type PageResponse, type WebRequest } from '../../src/browser.ts';
 import { urlResolver } from '../../src/page-members.ts';
-import { appAt, openHandle, startWorker, type OpenedHandle } from '../helpers/harness.ts';
+import { appAt, openHandle, startWorker, testScreen, type OpenedHandle } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
 /**
@@ -149,7 +149,7 @@ describe('context.waitForResponse and waitForRequest', () => {
       const timeoutMs = typeof declared === 'number' ? declared : operationBudgetMs;
       return Promise.resolve().then(() => run({ signal: stepSignal, timeoutMs, origin: 'test' }, ...args));
     };
-    browser = createBrowser(surface, step, urlResolver(surface.worker.app)).browser;
+    browser = createBrowser(surface, step, urlResolver(surface.worker.app), testScreen()).browser;
   });
 
   afterEach(async () => {

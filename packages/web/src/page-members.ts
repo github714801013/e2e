@@ -117,12 +117,19 @@ export function pageMembers(surface: PlaywrightSurface, step: EngineStepFactory,
 export function screenMembers(surface: PlaywrightSurface, screen: Screen, step: EngineStepFactory, resolveUrl: (url: string) => string): WebScreenMembers {
   return {
     ...pageMembers(surface, step, resolveUrl, 'screen'),
+    ...selectorMembers(screen, 'screen'),
+  };
+}
+
+/** The selector queries `owner` adds; the deprecated `browser` keeps them for scripts written before 0.27. */
+export function selectorMembers(screen: Screen, owner: 'screen' | 'browser'): Pick<WebScreenMembers, 'locator' | 'frameLocator'> {
+  return {
     locator(selector: string, options?: { within?: Locator }) {
-      const valid = requireSelector('screen.locator', selector);
-      rejectUnknownOptions('screen.locator', options, ['within'], 'INVALID_LOCATOR');
-      return customLocator(screen, selectorNode(valid), { within: options?.within, api: 'screen.locator({ within })' });
+      const valid = requireSelector(`${owner}.locator`, selector);
+      rejectUnknownOptions(`${owner}.locator`, options, ['within'], 'INVALID_LOCATOR');
+      return customLocator(screen, selectorNode(valid), { within: options?.within, api: `${owner}.locator({ within })` });
     },
-    frameLocator: (selector) => frameScreen(screen, [requireSelector('screen.frameLocator', selector)]),
+    frameLocator: (selector) => frameScreen(screen, [requireSelector(`${owner}.frameLocator`, selector)]),
   };
 }
 

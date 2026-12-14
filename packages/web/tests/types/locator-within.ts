@@ -17,5 +17,6 @@ void screen.locator('td', { within: 'tr' });
 void frame.locator('td', { within: row });
 // @ts-expect-error the shared Locator gets no CSS chaining, so page objects stay portable.
 void row.locator('td');
-// @ts-expect-error selector queries are each screen's, not the browser's.
-void browser.locator('td');
+// The deprecated browser fixture keeps the pre-0.27 selector queries.
+void (browser.locator('td') satisfies Locator);
+void (browser.frameLocator('#pay').locator('input') satisfies Locator);

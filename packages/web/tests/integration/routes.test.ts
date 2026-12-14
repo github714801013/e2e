@@ -23,7 +23,7 @@ import { EngineError, TestError, type EngineStepFactory } from '@e2e-dev/core/en
 import type { PlaywrightSurface } from '../../src/surface.ts';
 import { createBrowser, type Browser, type WebRoute } from '../../src/browser.ts';
 import { urlResolver } from '../../src/page-members.ts';
-import { appAt, browserOf, call, openHandle, startWorker, testStep, type OpenedHandle, type RecordedStep } from '../helpers/harness.ts';
+import { appAt, browserOf, call, openHandle, startWorker, testScreen, testStep, type OpenedHandle, type RecordedStep } from '../helpers/harness.ts';
 import type { WebWorker } from '../../src/worker.ts';
 
 interface Echo {
@@ -229,7 +229,7 @@ describe('browser route and waitForResponse decisions', () => {
 
   it('hands timeout 0 to the operation as a budget only the test deadline caps, and refuses a negative one', async () => {
     const asked: RecordedStep[] = [];
-    const recording = createBrowser(surface, testStep(asked), urlResolver(surface.worker.app)).browser;
+    const recording = createBrowser(surface, testStep(asked), urlResolver(surface.worker.app), testScreen()).browser;
     await recording.goto(`${origin}/`, { timeout: 0 });
     await recording.waitForURL(`${origin}/`, { timeout: 0 });
     expect(asked.slice(0, 2).map((step) => step.timeoutMs)).toEqual([Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY]);
@@ -261,7 +261,7 @@ describe('browser route and waitForResponse decisions', () => {
     const budget = new AbortController();
     const step: EngineStepFactory = (_options, run) => (...args) =>
       run({ signal: budget.signal, timeoutMs: 5_000, origin: 'test' }, ...args);
-    const timing = createBrowser(surface, step, urlResolver(surface.worker.app)).browser;
+    const timing = createBrowser(surface, step, urlResolver(surface.worker.app), testScreen()).browser;
     const trigger = async (): Promise<void> => {
       budget.abort(new EngineError('OPERATION_TIMEOUT', 'the operation exceeded its 5000ms budget', { retryable: false }));
     };
@@ -476,7 +476,7 @@ describe('browser route and waitForResponse decisions', () => {
   });
 
   /** The `browser` fixture on a target with no `app.url`, whose base URL throws as the harness's does. */
-  const noAppUrlBrowser = () => createBrowser(surface, testStep(), urlResolver(appAt(undefined, { site: '127.0.0.1' }))).browser;
+  const noAppUrlBrowser = () => createBrowser(surface, testStep(), urlResolver(appAt(undefined, { site: '127.0.0.1' })), testScreen()).browser;
 
   it.each([
     ['an absolute URL', (): string | RegExp => `${origin}/api/quote`],

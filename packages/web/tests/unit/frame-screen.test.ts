@@ -10,9 +10,9 @@ import { describe, expect, it } from 'vitest';
 import type { LocatorExpression } from '@e2e-dev/core/engine';
 import type { Locator } from 'e2e';
 import { createScreen, locatorInternals, type ScreenContext } from '@e2e-dev/core/lib/locator/screen';
-import { screenMembers } from '../../src/page-members.ts';
+import { screenMembers, selectorMembers } from '../../src/page-members.ts';
 import type { PlaywrightSurface } from '../../src/surface.ts';
-import { testStep } from '../helpers/harness.ts';
+import { testScreen, testStep } from '../helpers/harness.ts';
 
 /** A core screen with the web members on it, over its own engine session; building a locator reaches neither the engine nor the page. */
 function webScreen() {
@@ -67,6 +67,16 @@ describe('frame screen', () => {
     expect(() => members.locator('td', { within: foreign })).toThrowError(
       expect.objectContaining({ code: 'INVALID_LOCATOR', message: expect.stringContaining('screen.locator({ within }) requires a locator made by this screen') }),
     );
+  });
+
+  it('keeps the deprecated browser selector queries, named as browser calls', () => {
+    const browser = selectorMembers(testScreen(), 'browser');
+    expect(expressionOf(browser.locator('td'))).toEqual({ kind: 'custom', type: 'selector', value: 'td' });
+    expect(expressionOf(browser.frameLocator('#grid').locator('td'))).toEqual({
+      kind: 'custom', type: 'frame', value: '#grid', source: { kind: 'custom', type: 'selector', value: 'td' },
+    });
+    expect(() => browser.locator('')).toThrow(/browser\.locator\(\) requires a nonempty selector/);
+    expect(() => browser.frameLocator('')).toThrow(/browser\.frameLocator\(\) requires a nonempty selector/);
   });
 
   it("refuses a frame's locator() any options, rather than drop a within", () => {

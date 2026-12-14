@@ -40,6 +40,7 @@ import {
   type LocatorExpression,
   type NodeRef,
   type PointerAction,
+  type Screen,
   type SemanticNode,
   type ViewportIntersection,
   type ViewportPoint,
@@ -325,9 +326,9 @@ export class PlaywrightSurface implements EngineSessionHandle<WebExtension> {
   }
 
   /** What the browser does, flat on `context`, its metadata, the deprecated `browser`, and `locator` and `frameLocator` on each screen, all over this handle. */
-  extend(step: EngineStepFactory): WebExtension {
+  extend(step: EngineStepFactory, screen: Screen): WebExtension {
     const resolveUrl = urlResolver(this.worker.app);
-    const { members, metadata, browser } = createBrowser(this, step, resolveUrl);
+    const { members, metadata, browser } = createBrowser(this, step, resolveUrl, screen);
     return {
       context: members,
       metadata,

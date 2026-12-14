@@ -17,7 +17,8 @@ import { openAsBlob } from 'node:fs';
 import { copyFile, mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
 import type { Download, Page, Request, Response, Route } from 'playwright-core';
-import type { ActionOptions, JsonValue, Locator, TextMatch } from '@e2e-dev/core';
+import type { ActionOptions, JsonValue, Locator, Screen, TextMatch } from '@e2e-dev/core';
+import type { FrameScreen } from './fixtures.ts';
 import {
   describePattern,
   EngineError,
@@ -54,7 +55,7 @@ import type { AttemptTab } from './attempt-session.ts';
 import type { DialogHandler } from './dialogs.ts';
 import { onDownloads, saveDownloadsTo, saveFromBrowser, saveLocally } from './downloads.ts';
 import { isTestErrorCode, message as causeMessage, sanitizeFilename, translatePwError, traverseHistory } from './support.ts';
-import { callTimedOut, pageMembers, timeoutOption, waitDeadline, type GotoOptions } from './page-members.ts';
+import { callTimedOut, pageMembers, selectorMembers, timeoutOption, waitDeadline, type GotoOptions } from './page-members.ts';
 import { initScriptLabel, testInitScriptSource } from './init-scripts.ts';
 import { MEDIA_KEYS, mediaLabel, mediaProblem, type WebMedia } from './media.ts';
 import { lowercaseNames } from './protected-app.ts';
@@ -360,6 +361,16 @@ export interface Browser extends Expectable<BrowserExpectation> {
   title(): Promise<string>;
   /** Waits for the current URL to match. */
   waitForURL(url: string | RegExp, options?: { timeout?: number }): Promise<void>;
+  /**
+   * Creates a web-only CSS or XPath locator on the shown tab.
+   * @deprecated Use `screen.locator()`, or a screen from `context.screens()`. Kept for scripts written before 0.27.
+   */
+  locator(selector: string): Locator;
+  /**
+   * Creates a screen query scope inside one iframe of the shown tab.
+   * @deprecated Use `screen.frameLocator()`. Kept for scripts written before 0.27.
+   */
+  frameLocator(selector: string): FrameScreen;
   /** Evaluates trusted test code in the page: a function, or a string expression whose value is returned, called first if it is a function. */
   evaluate<T extends JsonValue>(fn: string | (() => T | Promise<T>)): Promise<T>;
   /** Evaluates trusted test code with one required JSON-safe argument. */
@@ -726,7 +737,7 @@ async function poll(call: EngineCall, what: PollCall, label: string, read: (call
 }
 
 /** The `Browser` members that are deprecated on arrival, kept on the deprecated `browser` only: screens replace them on `context`. */
-type DeprecatedBrowserMember = 'tabs' | 'newTab' | 'waitForPopup';
+type DeprecatedBrowserMember = 'tabs' | 'newTab' | 'waitForPopup' | 'locator' | 'frameLocator';
 
 /**
  * What a web context adds to `context`, flat: every `Browser` member but
@@ -751,7 +762,7 @@ export interface WebBrowserParts {
 }
 
 /** Builds what a web handle adds over a context: the members `context` and the deprecated `browser` share. */
-export function createBrowser(surface: PlaywrightSurface, step: EngineStepFactory, resolveUrl: (url: string) => string): WebBrowserParts {
+export function createBrowser(surface: PlaywrightSurface, step: EngineStepFactory, resolveUrl: (url: string) => string, screen: Screen): WebBrowserParts {
   const { handlers } = surface;
   const routes: StoredRoute[] = [];
   /** One handle per tab, so the same tab is the same object for the context. */
@@ -1064,7 +1075,7 @@ export function createBrowser(surface: PlaywrightSurface, step: EngineStepFactor
     (call, size) => surface.guard(call, 'setViewport', () => surface.setViewport(size)),
   );
 
-  const members: Omit<Browser, 'name' | 'version' | keyof Expectable<BrowserExpectation>> = {
+  const members: Omit<Browser, 'name' | 'version' | keyof Expectable<BrowserExpectation> | 'locator' | 'frameLocator'> = {
     ...pageMembers(surface, step, resolveUrl, 'context'),
     reload: navigation('reload', (page, call) => page.reload({ waitUntil: 'load', timeout: call.timeoutMs })),
     back: navigation('back', (page, call) => traverseHistory(page, 'back', surface.browserName, call)),
@@ -1291,6 +1302,7 @@ export function createBrowser(surface: PlaywrightSurface, step: EngineStepFactor
         return metadata.version;
       },
       ...members,
+      ...selectorMembers(screen, 'browser'),
     },
     () => expectation(false),
   );
