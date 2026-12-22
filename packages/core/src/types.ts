@@ -1614,13 +1614,14 @@ export interface ProjectConfig<Services = Readonly<Record<string, unknown>>> {
   video?: RecordingMode;
   /**
    * The directory a run writes its results to, relative to the project root;
-   * default `.e2e`. It holds `report.json`, `junit.xml`, `summary.md`, `ctrf.json`,
+   * default a stable project-keyed directory under the system temp directory.
+   * It holds `report.json`, `junit.xml`, `summary.md`, `ctrf.json`,
    * `ai-trace.json`, `results/` (cleared once the run's tests start, except on a `--last-failed` rerun),
    * `sessions/`, and the `e2e mcp` session videos under `videos/`.
    * `--output <dir>` overrides it for one run. It must be inside the project
-   * root and not the root itself, may not hold a test glob's directory, and
-   * is independent of `cache.dir`, which may sit inside it but not under a
-   * directory the run clears.
+   * root or the system temp directory and not that directory itself, may not
+   * hold a test glob's directory, and is independent of `cache.dir`, which may
+   * sit inside it but not under a directory the run clears.
    */
   output?: string;
   /**

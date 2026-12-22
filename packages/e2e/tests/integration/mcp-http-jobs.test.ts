@@ -11,7 +11,7 @@ import type { Client } from '@modelcontextprotocol/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startFixtureApp, type FixtureApp } from '../helpers/fixture-app.ts';
 import { connectHttp, invoke, startGateway } from '../helpers/http-gateway.ts';
-import { createProject, type FixtureProject } from '../helpers/run-project.ts';
+import { createProject, jobStoreDir, type FixtureProject } from '../helpers/run-project.ts';
 
 const TOKEN_A = 'job-token-alpha-0123456789abcdef';
 const TOKEN_B = 'job-token-bravo-0123456789abcdef';
@@ -237,13 +237,14 @@ test('slow runs past the stop grace', async () => {
       expect(report.results[0]!.durationMs).toBeGreaterThanOrEqual(0);
       // The response never names a path on disk.
       expect(JSON.stringify(report)).not.toContain(project.dir);
-      expect(JSON.stringify(report)).not.toContain(path.join('.e2e', 'http-jobs'));
+      expect(JSON.stringify(report)).not.toContain(jobStoreDir(project.dir));
 
-      // The job is stored server-side, under the project, keyed by its id.
-      const stored = path.join(project.dir, '.e2e', 'http-jobs', `${accepted.jobId}.json`);
+      // The job is stored outside the project, under the system temp, keyed by its id.
+      const stored = path.join(jobStoreDir(project.dir), `${accepted.jobId}.json`);
       expect(existsSync(stored)).toBe(true);
       expect((JSON.parse(readFileSync(stored, 'utf8')) as JobStatus).status).toBe('passed');
-      expect(existsSync(path.join(project.dir, '.e2e', 'http-jobs', 'runs'))).toBe(true);
+      expect(existsSync(path.join(jobStoreDir(project.dir), 'runs'))).toBe(true);
+      expect(existsSync(path.join(project.dir, '.e2e'))).toBe(false);
 
       // Another principal may neither read the status nor the report.
       bravo = await connectHttp(gateway.url, TOKEN_B);
@@ -307,7 +308,7 @@ test('slow runs past the stop grace', async () => {
       expect(screenshot.fileName).toMatch(/\.png$/);
       // The listing names no path on disk, only the job store's URL.
       expect(JSON.stringify(listing)).not.toContain(project.dir);
-      expect(JSON.stringify(listing)).not.toContain(path.join('.e2e', 'http-jobs'));
+      expect(JSON.stringify(listing)).not.toContain(jobStoreDir(project.dir));
 
       const download = (token?: string): Promise<Response> =>
         fetch(screenshot.downloadUrl!, {
@@ -333,7 +334,7 @@ test('slow runs past the stop grace', async () => {
       expect((await fetch(beyond, { headers: { authorization: `Bearer ${TOKEN_A}` } })).status).toBe(404);
 
       // The copy outlives the run output that produced it.
-      const kept = path.join(project.dir, '.e2e', 'http-jobs', 'artifacts', submitted.jobId);
+      const kept = path.join(jobStoreDir(project.dir), 'artifacts', submitted.jobId);
       expect(existsSync(kept)).toBe(true);
       expect(readdirSync(kept).length).toBeGreaterThan(0);
     } finally {
@@ -493,7 +494,7 @@ test('slow runs past the stop grace', async () => {
       const finished = await waitForTerminal(second.client, submitted.jobId);
       expect(finished.status).toBe('passed');
       expect((await jobReport(second.client, submitted.jobId)).results).toHaveLength(1);
-      expect(readdirSync(path.join(project.dir, '.e2e', 'http-jobs')).length).toBeGreaterThan(0);
+      expect(readdirSync(jobStoreDir(project.dir)).length).toBeGreaterThan(0);
     } finally {
       await first.transport.terminateSession().catch(() => undefined);
       await first.client.close().catch(() => undefined);

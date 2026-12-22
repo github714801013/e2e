@@ -157,6 +157,19 @@ export interface ModuleRegistration {
   readonly parallel?: boolean | undefined;
 }
 
+/** 返回测试消费的 session 名：取最近的 group/test 的 session 与 sessions，按声明顺序去重。 */
+export function consumedSessionsOfTest(test: Pick<RegisteredTest, 'group' | 'options'>): readonly string[] {
+  const layers = [...groupChain(test.group).map((group) => group.options), test.options];
+  const session = layers.findLast((layer) => layer.session !== undefined)?.session;
+  const sessions = layers.findLast((layer) => layer.sessions !== undefined)?.sessions ?? [];
+  return [...new Set([...(session === undefined ? [] : [session]), ...sessions])];
+}
+
+/** 返回模块内所有测试消费的 session 名并去重。 */
+export function consumedSessionsOfRegistration(registration: Pick<ModuleRegistration, 'tests'>): readonly string[] {
+  return [...new Set(registration.tests.flatMap((test) => consumedSessionsOfTest(test)))];
+}
+
 const SESSION_NAME_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
 
 class Collector {

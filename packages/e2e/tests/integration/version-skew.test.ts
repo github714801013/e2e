@@ -107,19 +107,21 @@ it('surfaces INVALID_CONFIG through loadConfigModule, collect, and CLI exit code
     { targets: [{ name: 'local', engine: stubEngine('local') }], tests: ['tests/**/*.e2e.mjs'] },
     { projectRoot, env: {} as NodeJS.ProcessEnv },
   );
-  // An unrelated file-local configuration error in an unselected file stays skipped on a narrowed run.
+  // An unrelated file-local configuration error in an unselected file is never imported on a narrowed run.
   const narrowed = await collect(config, ['tests/good.e2e.mjs']);
   expect(narrowed.files.map((file) => file.file)).toEqual(['tests/good.e2e.mjs']);
-  expect(narrowed.uncollected.map((file) => file.file)).toEqual(['tests/cfgerr.e2e.mjs']);
+  expect(narrowed.uncollected).toEqual([]);
   // When selected, a file-local configuration error still names the file.
   await expect(collect(config, ['tests/cfgerr.e2e.mjs'])).rejects.toMatchObject({
     code: 'COLLECTION_ERROR',
     message: expect.stringContaining('failed to collect tests/cfgerr.e2e.mjs'),
   });
 
-  // Version skew still fails fast with INVALID_CONFIG even when narrowed to another file.
+  // A version-skewed file still fails fast with INVALID_CONFIG when it is selected; an unselected one is not imported.
   writeFileSync(path.join(projectRoot, 'tests', 'skewed.e2e.mjs'), `import ${JSON.stringify(skewedEngine)};\n`);
-  await expect(collect(config, ['tests/good.e2e.mjs'])).rejects.toMatchObject({
+  const withoutSkewed = await collect(config, ['tests/good.e2e.mjs']);
+  expect(withoutSkewed.files.map((file) => file.file)).toEqual(['tests/good.e2e.mjs']);
+  await expect(collect(config, ['tests/skewed.e2e.mjs'])).rejects.toMatchObject({
     code: 'INVALID_CONFIG',
     message: expect.stringContaining(`@e2e-dev/core 0.0.0-cli (${skewedRoot})`),
   });

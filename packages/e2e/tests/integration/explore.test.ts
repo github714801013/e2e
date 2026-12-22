@@ -79,6 +79,7 @@ async function runExplore(
     cwd: project.dir,
     rawConfig: {
       targets: [{ name: 'web', engine: web(), app: { url: app.url } }] as never,
+      output: '.e2e',
       agents: { default: { model } },
       // The scripted loop answers instantly; the deterministic engine budget is the one that matters.
       actionTimeout: 10_000,
@@ -418,6 +419,7 @@ describe('e2e explore', () => {
       cwd: project.dir,
       rawConfig: {
         targets: [{ name: 'web', engine: web(), app: { url: app.url } }] as never,
+        output: '.e2e',
         agents: { default: { model } },
         secrets: { probe: value },
       },
@@ -947,6 +949,7 @@ describe('explore from e2e/runner', () => {
   /** A runtime config for the fixture app, explored with `model`. */
   const config = (model: ModelInstance) => ({
     targets: [{ name: 'web', engine: web(), app: { url: app.url } }] as never,
+    output: '.e2e',
     agents: { default: { model } },
     actionTimeout: 10_000,
   });

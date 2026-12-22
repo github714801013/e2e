@@ -11,7 +11,7 @@ import type { RecordingMode } from '@e2e-dev/core/lib/types';
 import type { TestOptions } from '../types/test.ts';
 import { excludingEntry, type Collection, type CollectedTest, type UncollectedFile } from './collect.ts';
 import { assertFixtureUse } from './fixture-use.ts';
-import { groupChain, type ModuleRegistration } from './registry.ts';
+import { consumedSessionsOfTest, groupChain, type ModuleRegistration } from './registry.ts';
 import { isOffTarget, type SkipInfo } from '@e2e-dev/core/lib/run/records';
 
 export interface ResolvedTestOptions {
@@ -238,13 +238,7 @@ export function consumedSessions(options: Pick<ResolvedTestOptions, 'session' | 
 
 /** Whether a test of the registration consumes a session a setup test produces, by its own options or the ones a group around it gives it. */
 export function consumesSession(registration: Pick<ModuleRegistration, 'tests'>): boolean {
-  return registration.tests.some((test) => {
-    const layers = [...groupChain(test.group).map((group) => group.options), test.options];
-    // The nearest layer that sets an option wins, as `resolveOptions` resolves it.
-    const session = layers.findLast((layer) => layer.session !== undefined)?.session;
-    const sessions = layers.findLast((layer) => layer.sessions !== undefined)?.sessions ?? [];
-    return session !== undefined || sessions.length > 0;
-  });
+  return registration.tests.some((test) => consumedSessionsOfTest(test).length > 0);
 }
 
 /** What an attempt of a pair at `attemptIndex` captures: one keep decision for the trace and the video alike. */

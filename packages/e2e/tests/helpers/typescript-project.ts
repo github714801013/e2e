@@ -39,7 +39,7 @@ export const FILES: Readonly<Record<string, string>> = {
   'e2e.config.ts': `import type { E2EConfig } from 'e2e';
 import { targetName } from './lib/config-helper';
 ${LOCAL_ENGINE}
-export default { targets: [{ name: targetName, engine }] } satisfies E2EConfig;
+export default { targets: [{ name: targetName, engine }], output: '.e2e' } satisfies E2EConfig;
 `,
   'lib/config-helper.ts': "export const targetName: string = 'local';\n",
   'lib/alias.ts': "export const alias = 'paths';\n",

@@ -18,7 +18,7 @@ export interface ReportOptions {
   readonly path?: string;
   /** Explicit config file path; the nearest config file when absent. */
   readonly config?: string;
-  /** `--output`: results directory overriding the config's `output` (and default `.e2e`). */
+  /** `--output`: results directory overriding the config's `output` (and the default under the system temp directory). */
   readonly output?: string;
   readonly cwd?: string;
   /** Test seam: replaces the OS browser launch with an inspection callback. */

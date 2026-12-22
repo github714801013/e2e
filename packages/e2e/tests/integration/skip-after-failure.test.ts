@@ -22,6 +22,7 @@ function runSkipped(source: string, policy = '', retries = 0, handleDispose = 'a
           name: 'noop', version: '1', platform: 'test',
           start: async () => ({ open: async () => ({ dispose: ${handleDispose} }), dispose: async () => undefined }),
         }) }],
+        output: '.e2e',
         workers: 1, retries: ${retries}, ${policy}
       };`,
     'tests/skip.e2e.ts': `import { test, expect } from 'e2e';

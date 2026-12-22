@@ -16,6 +16,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   };
 });
 
+import { defaultOutputDir } from '@e2e-dev/core/lib/config/resolve';
 import { report } from '../../src/cli/report.ts';
 
 let root: string;
@@ -28,6 +29,8 @@ function written(spy: ReturnType<typeof vi.spyOn>): string {
 
 beforeEach(() => {
   root = mkdtempSync(path.join(os.tmpdir(), 'e2e-report-'));
+  // A repository marker stops config discovery at the fixture, never a config above temp.
+  mkdirSync(path.join(root, '.git'));
   stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
   stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
 });
@@ -40,8 +43,8 @@ afterEach(() => {
 });
 
 describe('e2e report', () => {
-  it('opens the default .e2e/report.html when no config exists', async () => {
-    const file = path.join(root, '.e2e', 'report.html');
+  it('opens the default report.html under the system temp directory when no config exists', async () => {
+    const file = path.join(defaultOutputDir(root), 'report.html');
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, '<html></html>', 'utf8');
     const opened: string[] = [];
@@ -130,7 +133,7 @@ describe('e2e report', () => {
   });
 
   it('exits 2 when report.html exists but is not readable', async () => {
-    const file = path.join(root, '.e2e', 'report.html');
+    const file = path.join(defaultOutputDir(root), 'report.html');
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, '<html></html>', 'utf8');
     accessOverride.fn = async () => {

@@ -5,7 +5,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -30,8 +30,21 @@ function digestOf(targetId: string, testFiles: readonly string[]): string {
   return createHash('sha256').update(JSON.stringify({ targetId, testFiles }), 'utf8').digest('hex');
 }
 
+function jobsDir(dir: string): string {
+  const key = createHash('sha256').update(realpathSync.native(dir)).digest('hex').slice(0, 16);
+  return path.join(realpathSync.native(tmpdir()), 'e2e-http-jobs', key);
+}
+
+function runsDir(dir: string): string {
+  return path.join(jobsDir(dir), 'runs');
+}
+
+function artifactsDir(dir: string): string {
+  return path.join(jobsDir(dir), 'artifacts');
+}
+
 function jobFile(dir: string, jobId: string): string {
-  return path.join(dir, '.e2e', 'http-jobs', `${jobId}.json`);
+  return path.join(jobsDir(dir), `${jobId}.json`);
 }
 
 /** Writes one stored record the way a previous gateway would have. */
@@ -100,10 +113,21 @@ async function create(dir: string): Promise<JobService> {
 
 afterEach(async () => {
   for (const service of services.splice(0)) await service.close();
-  for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of roots.splice(0)) {
+    rmSync(jobsDir(dir), { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 describe('HTTP MCP job store', () => {
+  it('keeps the job store under the system temp, outside the project', async () => {
+    const dir = root();
+    await create(dir);
+
+    expect(existsSync(runsDir(dir))).toBe(true);
+    expect(existsSync(path.join(dir, '.e2e'))).toBe(false);
+  });
+
   it('marks a job a previous gateway left running as interrupted, and persists it', async () => {
     const dir = root();
     writeJob(dir, { status: 'waiting_auth' });
@@ -129,17 +153,17 @@ describe('HTTP MCP job store', () => {
 
   it('removes a run output directory a killed gateway left behind', async () => {
     const dir = root();
-    mkdirSync(path.join(dir, '.e2e', 'http-jobs', 'runs', 'stale-run', 'sessions'), { recursive: true });
-    writeFileSync(path.join(dir, '.e2e', 'http-jobs', 'runs', 'stale-run', 'sessions', 'tester.json'), 'snapshot', 'utf8');
+    mkdirSync(path.join(runsDir(dir), 'stale-run', 'sessions'), { recursive: true });
+    writeFileSync(path.join(runsDir(dir), 'stale-run', 'sessions', 'tester.json'), 'snapshot', 'utf8');
     await create(dir);
 
-    expect(existsSync(path.join(dir, '.e2e', 'http-jobs', 'runs', 'stale-run'))).toBe(false);
+    expect(existsSync(path.join(runsDir(dir), 'stale-run'))).toBe(false);
   });
 
   it('sweeps a finished job after the injected retention, its artifacts with it', async () => {
     const dir = root();
     writeJob(dir, { status: 'passed', finishedAt: new Date().toISOString() });
-    const artifacts = path.join(dir, '.e2e', 'http-jobs', 'artifacts');
+    const artifacts = artifactsDir(dir);
     mkdirSync(path.join(artifacts, 'job-1'), { recursive: true });
     writeFileSync(path.join(artifacts, 'job-1', '0.png'), 'png', 'utf8');
     writeIndex(artifacts, 'job-1');
@@ -164,7 +188,7 @@ describe('HTTP MCP job store', () => {
   it('lists a finished job\'s kept artifacts with a download URL, and no stored file name', async () => {
     const dir = root();
     writeJob(dir, { jobId: 'kept', status: 'passed', finishedAt: new Date().toISOString(), resultIds: ['result-a'] });
-    const artifacts = path.join(dir, '.e2e', 'http-jobs', 'artifacts');
+    const artifacts = artifactsDir(dir);
     mkdirSync(path.join(artifacts, 'kept'), { recursive: true });
     writeFileSync(path.join(artifacts, 'kept', '0.png'), 'png', 'utf8');
     writeIndex(artifacts, 'kept');
@@ -283,13 +307,16 @@ describe('HTTP MCP job store', () => {
   it('refuses a job directory that is a link to somewhere else', async () => {
     const dir = root();
     const outside = root();
-    symlinkSync(outside, path.join(dir, '.e2e'), process.platform === 'win32' ? 'junction' : 'dir');
-
-    await expect(
-      JobService.create({ cwd: dir, env: {}, maxWorkers: 4, maxRuns: 2, runTimeoutMs: RUN_TIMEOUT_MS, log: () => undefined }),
-    ).rejects.toThrow(
-      /not a real directory/,
-    );
+    const link = jobsDir(dir);
+    mkdirSync(path.dirname(link), { recursive: true });
+    symlinkSync(outside, link, process.platform === 'win32' ? 'junction' : 'dir');
+    try {
+      await expect(
+        JobService.create({ cwd: dir, env: {}, maxWorkers: 4, maxRuns: 2, runTimeoutMs: RUN_TIMEOUT_MS, log: () => undefined }),
+      ).rejects.toThrow(/not a real directory/);
+    } finally {
+      unlinkSync(link);
+    }
   });
 
   it('declares no workers or arbitrary command argument on run_test', () => {

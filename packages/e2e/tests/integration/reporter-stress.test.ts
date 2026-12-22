@@ -49,6 +49,7 @@ class Counting {
 
 export default {
   targets: [{ name: 'headless', engine: defineEngine({ name: 'noop', version: '1', start: async () => ({ open: async () => ({ dispose: async () => undefined }), dispose: async () => undefined }), platform: 'test' }) }],
+  output: '.e2e',
   workers: 1,
   secrets: { apiToken: 'stress-token-1234' },
   reporters: [${reporters}],

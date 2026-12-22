@@ -463,11 +463,8 @@ test('never registered', async () => {});
       });
       expect(narrowed.outcome.exitCode).toBe(0);
       expect(narrowed.outcome.report.run.results.map((result) => result.titlePath.at(-1))).toEqual(['runs']);
-      expect(notices).toEqual([
-        expect.stringMatching(/^skipped tests\/broken\.e2e\.ts, which no positional selected and which failed to collect: Cannot find module .*not-written-yet\.ts/),
-        expect.stringMatching(/^skipped tests\/duplicate\.e2e\.ts, which no positional selected and which failed to collect: duplicate title path twice/),
-        expect.stringMatching(/^skipped tests\/invalid\.e2e\.ts, which no positional selected and which failed to collect: test body function is required$/),
-      ]);
+      // 未命中的文件完全不会被收集，也不应产生收集告警
+      expect(notices).toEqual([]);
       narrowed.project.cleanup();
 
       const named = await runProject(files, { runOptions: { files: ['tests/broken.e2e.ts'] } });

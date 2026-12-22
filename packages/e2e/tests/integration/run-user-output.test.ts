@@ -39,6 +39,7 @@ process.stdout.write(\`\${token.slice(9)}\\n\`);
 ${AFTER_RUN}
 export default {
   targets: [{ name: 'headless', engine: defineEngine({ name: 'noop', version: '1', start: async () => ({ open: async () => ({ dispose: async () => undefined }), dispose: async () => undefined }), platform: 'test' }) }],
+  output: '.e2e',
   workers: 1,
   secrets: { apiToken: token },
   reporters: ['list', {

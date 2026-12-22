@@ -81,7 +81,7 @@ export async function serveHttpMcp(options: HttpMcpOptions): Promise<HttpMcpHand
     log: options.log,
   });
   // Only a gateway that can hand out a job tool owns the job store and the
-  // Runner children; every other gateway never creates `.e2e/http-jobs`.
+  // Runner children; every other gateway never creates the temp-dir job store.
   const jobs = options.tokens.some((token) => token.tools.some(isJobMcpTool))
     ? await JobService.create({
         cwd: options.cwd,

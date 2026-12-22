@@ -12,7 +12,7 @@ import type { ServiceMap } from './types/services.ts';
 export type BuiltinReporter = 'list' | 'dot' | 'line' | 'json' | 'junit' | 'markdown' | 'ctrf';
 
 /**
- * The run's report document, the one `.e2e/report.json` holds. Its
+ * The run's report document, the one `<output>/report.json` holds. Its
  * `schemaVersion` names the wire format (`report-1`), pinned by
  * `schema/report-v1.schema.json` in the package.
  */
@@ -30,7 +30,7 @@ export interface FinishedRun {
   readonly projectRoot: string;
   /** Where `report.json` was written; undefined when the run stopped before its tests, the write failed, or config never loaded. */
   readonly reportPath: string | undefined;
-  /** Absolute output directory (`.e2e` unless `output` says otherwise), where `report.json` and the report files go. */
+  /** Absolute output directory (config `output` or the system temp default), where `report.json` and the report files go. */
   readonly outputDir: string;
   /** Absolute directory the report's artifact paths are relative to: `<output>/results`, a directory per test. */
   readonly artifactsRoot: string;
@@ -39,7 +39,7 @@ export interface FinishedRun {
   /**
    * The trace the runner wrote for each test that kept one (by its `trace`
    * mode, a failed one by default), by report result id, as a path from the
-   * project root (`.e2e/results/checkout-applies-the-coupon-1a2b3c4d5e6f7a8b/trace.md`).
+   * project root (`<output>/results/checkout-applies-the-coupon-1a2b3c4d5e6f7a8b/trace.md`).
    */
   readonly traces: ReadonlyMap<string, string>;
   /**

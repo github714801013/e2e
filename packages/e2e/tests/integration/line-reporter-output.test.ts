@@ -23,6 +23,7 @@ import { createFakeEngine, FAKE_APP } from '../../helpers/fake-engine.ts';
 ${head}
 export default {
   tests: 'tests/**/*.e2e.ts',
+  output: '.e2e',
   targets: [{ name: 'fake', engine: createFakeEngine({}).engine, app: FAKE_APP }],
   workers: 1,
   cache: 'off',${extra}
@@ -130,7 +131,7 @@ const engine = defineEngine({
   name: 'fake', version: '1.0.0', start: async () => ({ open: async () => ({ dispose: async () => undefined }), dispose: async () => undefined }), platform: 'fake',
   async prepare() { throw new Error('fixture preparation failed'); },
 });
-export default { targets: [{ name: 'fake', engine }] };
+export default { targets: [{ name: 'fake', engine }], output: '.e2e' };
 `,
         'tests/prepare.e2e.ts': `import { test } from 'e2e';
 test.skip('registered skip', () => {});

@@ -707,7 +707,7 @@ function createProgram(version: string, telemetry: Telemetry, updateCheck: Updat
     .command('run')
     .summary('run the tests')
     .description(
-      'Run the tests the config discovers and write <output>/report.json (.e2e by default). Files, directories, and quoted globs narrow that selection, as do --tag, --exclude-tag, --grep, and --target.',
+      'Run the tests the config discovers and write <output>/report.json (a project-keyed directory under the system temp directory by default). Files, directories, and quoted globs narrow that selection, as do --tag, --exclude-tag, --grep, and --target.',
     )
     .argument('[files...]', FILES_DESCRIPTION)
     .optionsGroup('Selection:')
@@ -742,7 +742,7 @@ function createProgram(version: string, telemetry: Telemetry, updateCheck: Updat
     .addOption(new Option('--step-serve <log>').hideHelp())
     .optionsGroup('Output:')
     .option('--reporter <ids>', `comma-separated reporters: ${BUILTIN_REPORTERS.join(', ')}`, parseReporters)
-    .option('--output <dir>', 'results directory: report, artifacts, sessions (default: output in the config, else .e2e)')
+    .option('--output <dir>', 'results directory: report, artifacts, sessions (default: output in the config, else a project-keyed directory under the system temp directory)')
     .option('--cache-dir <dir>', CACHE_DIR_DESCRIPTION)
     .option('--timings <file>', 'the timings history file a run updates when it ends, and with more than one worker starts files longest first by (default: <output>/timings.json)')
     .option('--debug', 'print phase timings and the agent step table to stderr')
@@ -964,7 +964,7 @@ function createProgram(version: string, telemetry: Telemetry, updateCheck: Updat
     .option('--headed', 'show the UI while the agent explores, when the engine supports it')
     .optionsGroup('Output:')
     .option('--reporter <ids>', `comma-separated reporters: ${BUILTIN_REPORTERS.join(', ')}`, parseReporters)
-    .option('--output <dir>', 'results directory: report, artifacts, sessions (default: output in the config, else .e2e)')
+    .option('--output <dir>', 'results directory: report, artifacts, sessions (default: output in the config, else a project-keyed directory under the system temp directory)')
     .option('--debug', 'print phase timings and the agent step table to stderr')
     .option('--ai-trace', 'record every model call to <output>/ai-trace.json (unbox-ai)')
     .option('--trace [mode]', 'keep a trace page of the exploration (bare: on); one attempt, so retry modes keep none', parseRecordingMode('--trace'))
@@ -1058,7 +1058,7 @@ function createProgram(version: string, telemetry: Telemetry, updateCheck: Updat
     )
     .option(
       '--imports-named',
-      'import only the files the positionals or --prefix select, not every discovered file; name a setup file a selected test needs',
+      'kept for compatibility; list always imports only the files the positionals or --prefix select, plus the setup files selected tests need',
     );
   selectionOptions(listCommand)
     .optionsGroup('Output:')
@@ -1189,11 +1189,11 @@ function createProgram(version: string, telemetry: Telemetry, updateCheck: Updat
     .command('report')
     .summary('open the HTML report in a browser')
     .description(
-      'Open the HTML report written by @e2e-dev/html-reporter in the default browser (default: <output>/report.html, or .e2e/report.html). Pass [path] to open another HTML file or directory (such as a custom htmlReporter({ outputFile }) path), or --output to override the configured output directory. Exits 2 when the file is missing or cannot be resolved.',
+      'Open the HTML report written by @e2e-dev/html-reporter in the default browser (default: <output>/report.html, or report.html under the default output in the system temp directory). Pass [path] to open another HTML file or directory (such as a custom htmlReporter({ outputFile }) path), or --output to override the configured output directory. Exits 2 when the file is missing or cannot be resolved.',
     )
     .argument('[path]', 'HTML report file or directory containing report.html')
     .option('--config <path>', 'config file (default: the nearest e2e.config.ts, .mts, .js, or .mjs)')
-    .option('--output <dir>', 'results directory containing report.html (default: output in the config, else .e2e)')
+    .option('--output <dir>', 'results directory containing report.html (default: output in the config, else a project-keyed directory under the system temp directory)')
     .addHelpText(
       'after',
       ['', examples(['e2e report', 'e2e report .e2e/report.html', 'e2e report --output out']), '', docsLine('/reference/cli#e2e-report')].join('\n'),

@@ -14,6 +14,7 @@ import { fork, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, realpath, rm } from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import { writeFileAtomic } from '@e2e-dev/core/lib/internal/atomic-write';
 import { ConfigurationError, errorMessage, InfrastructureError, TestError } from '@e2e-dev/core/lib/internal/errors';
 import { timestamp, uuidv7 } from '@e2e-dev/core/lib/internal/ids';
@@ -197,13 +198,15 @@ export class JobService {
 
   static async create(options: JobServiceOptions): Promise<JobService> {
     const root = await realpath(options.cwd);
-    const jobs = path.join(root, '.e2e', 'http-jobs');
+    const base = path.join(await realpath(os.tmpdir()), 'e2e-http-jobs');
+    const key = createHash('sha256').update(root).digest('hex').slice(0, 16);
+    const jobs = path.join(base, key);
     const runs = path.join(jobs, 'runs');
     const artifacts = path.join(jobs, 'artifacts');
     await mkdir(runs, { recursive: true, mode: 0o700 });
     await mkdir(artifacts, { recursive: true, mode: 0o700 });
-    // A link anywhere in the record path would write outside the project.
-    for (const dir of [path.join(root, '.e2e'), jobs, runs, artifacts]) {
+    // A link anywhere in the record path would write outside the job directory.
+    for (const dir of [base, jobs, runs, artifacts]) {
       const info = await lstat(dir);
       if (info.isSymbolicLink() || !info.isDirectory()) {
         throw new ConfigurationError('INVALID_ARGUMENT', `the job directory ${dir} is not a real directory`);

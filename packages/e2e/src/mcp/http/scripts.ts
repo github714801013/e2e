@@ -72,12 +72,11 @@ interface ListScriptsResult {
   readonly targets: readonly ListedTargetApp[];
 }
 
-/** One test file the text scan read, with its raw occurrence count and whether it may declare a setup test. */
+/** One test file the text scan read, with its raw occurrence count. */
 interface ScannedFile {
   readonly absolute: string;
   readonly relative: string;
   readonly hits: number;
-  readonly setup: boolean;
 }
 
 interface GetScriptResult {
@@ -239,10 +238,9 @@ export class ScriptService {
   }
 
   /**
-   * Scans the test tree for the keyword, collects only the best candidates
-   * (and every file that may declare a setup test), then ranks their tests
-   * with BM25. A search that matches no file returns empty without starting a
-   * collection child.
+   * Scans the test tree for the keyword, collects only the best candidates,
+   * then ranks their tests with BM25. A search that matches no file returns
+   * empty without starting a collection child.
    */
   async listScripts(input: { prefix?: string | undefined; keyword: string; limit?: number | undefined }, signal: AbortSignal): Promise<ListScriptsResult> {
     const prefix = input.prefix === undefined ? undefined : normalizePrefix(input.prefix);
@@ -256,12 +254,7 @@ export class ScriptService {
       const candidates = hits
         .toSorted((left, right) => right.hits - left.hits || comparePaths(left.relative, right.relative))
         .slice(0, CANDIDATE_LIMIT);
-      // A setup test the selection needs can live in a file no candidate
-      // matched, so every file that may declare one is imported as well.
-      const named = new Map<string, ScannedFile>();
-      for (const setup of scanned.filter((entry) => entry.setup)) named.set(setup.absolute, setup);
-      for (const candidate of candidates) named.set(candidate.absolute, candidate);
-      const collected = await this.collect(signal, [...named.values()].map((entry) => entry.absolute), true);
+      const collected = await this.collect(signal, candidates.map((entry) => entry.absolute), true);
       return { ...collected, matched: hits };
     });
     // One filesystem check per file, not per test.
@@ -307,10 +300,10 @@ export class ScriptService {
 
   /**
    * Reads every test file under the prefix and records where a query token
-   * occurs and whether the file may declare a setup test. The project config
-   * is not read, so this is a superset of what a run collects; the collection
-   * drops the rest. A prefix that names a directory scans only it; any other
-   * prefix filters the whole tree, so a file path still works.
+   * occurs. The project config is not read, so this is a superset of what a
+   * run collects; the collection drops the rest. A prefix that names a
+   * directory scans only it; any other prefix filters the whole tree, so a
+   * file path still works.
    */
   private async scanTestFiles(prefix: string | undefined, tokens: readonly string[]): Promise<ScannedFile[]> {
     if (tokens.length === 0) return [];
@@ -348,7 +341,7 @@ export class ScriptService {
           continue;
         }
         const hits = countOccurrences(content, tokens);
-        scanned.push({ absolute, relative, hits, setup: content.includes('test.setup(') });
+        scanned.push({ absolute, relative, hits });
       }
     });
     await Promise.all(workers);
@@ -378,8 +371,9 @@ export class ScriptService {
 
   /**
    * Maps a collected project-relative file to a path under the test root, or
-   * undefined when the file is outside it or is a link. The collection always
-   * imports the whole project; only files the client may read are listed.
+   * undefined when the file is outside it or is a link. Collection imports
+   * only the matched candidates and the setup files they need; only files
+   * the client may read are listed.
    */
   private async listedPath(projectRoot: string, file: string): Promise<string | undefined> {
     const absolute = path.resolve(projectRoot, file);
@@ -413,7 +407,7 @@ export class ScriptService {
   /**
    * Writes one script through a temporary file in the same directory, after
    * proving the file collects: one save that cannot import would otherwise
-   * fail every later `list_test_scripts` for the whole project.
+   * fail every later `list_test_scripts` that selects it.
    */
   async saveScript(input: string, content: string, overwrite: boolean, signal?: AbortSignal): Promise<SaveScriptResult> {
     const bytes = Buffer.byteLength(content, 'utf8');
@@ -463,7 +457,7 @@ export class ScriptService {
    * returned; the error names the file and exit.
    */
   private async validateCandidate(temporary: string, relative: string, signal: AbortSignal | undefined): Promise<void> {
-    const outcome = await this.collectChild(this.collectArgs([temporary]), signal);
+    const outcome = await this.collectChild(this.collectArgs([temporary], false, true), signal);
     if (signal?.aborted === true) throw new InfrastructureError('CANCELLED', 'save_test_script was cancelled');
     if (outcome.timedOut || outcome.overflow || outcome.code !== 0) {
       const reason = outcome.timedOut
@@ -563,12 +557,7 @@ export class ScriptService {
 
   /** Collects through the built CLI, bounded in time and output. */
   private async collect(signal: AbortSignal, positionals?: readonly string[], importsNamed = false): Promise<CollectedSelection> {
-    let outcome = await this.collectChild(this.collectArgs(positionals, true, importsNamed), signal);
-    // A listing that imported only its named files can miss the setup test a
-    // selected test's session needs; the full collection finds it.
-    if (importsNamed && !outcome.timedOut && !outcome.overflow && outcome.code !== 0 && !signal.aborted) {
-      outcome = await this.collectChild(this.collectArgs(positionals, true), signal);
-    }
+    const outcome = await this.collectChild(this.collectArgs(positionals, true, importsNamed), signal);
     if (signal.aborted) throw new InfrastructureError('CANCELLED', 'list_test_scripts was cancelled');
     if (outcome.timedOut) throw new ConfigurationError('COLLECTION_ERROR', `list_test_scripts: collection did not finish within ${COLLECT_TIMEOUT_MS} ms`);
     if (outcome.overflow) throw new ConfigurationError('COLLECTION_ERROR', `list_test_scripts: collection output exceeded ${COLLECT_STDOUT_BYTES} bytes`);

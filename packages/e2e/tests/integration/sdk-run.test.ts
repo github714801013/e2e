@@ -37,7 +37,7 @@ test('home', async ({ app, screen }) => {
     const events: RunEvent[] = [];
     const outcome = await run({
       cwd: fixture.dir,
-      config: { targets: [webTarget('web', app.url)] },
+      config: { targets: [webTarget('web', app.url)], output: '.e2e' },
       files: ['tests/home.e2e.ts'],
       onEvent: (event) => { events.push(event); },
     });

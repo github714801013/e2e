@@ -123,9 +123,11 @@ describe('cache config resolution', () => {
 
   it('rejects a blank --cache-dir, and an output the overridden cache directory overlaps', () => {
     expect(() => resolve(APP, BASE_ENV, { cacheDir: ' ' })).toThrow('--cache-dir must be a non-empty path');
-    expect(() => resolve(APP, { ...BASE_ENV, E2E_CACHE_DIR: '.e2e' })).toThrow('output ".e2e" (the default) is the cache directory .e2e or inside it');
-    expect(() => resolve(APP, BASE_ENV, { cacheDir: '.e2e/results/cache' })).toThrow(
-      'output ".e2e" (the default) would hold --cache-dir .e2e/results/cache under results/, which the run owns; move --cache-dir or the output',
+    expect(() => resolve({ ...APP, output: '.e2e' }, { ...BASE_ENV, E2E_CACHE_DIR: '.e2e' })).toThrow(
+      'output ".e2e" is the cache directory .e2e or inside it',
+    );
+    expect(() => resolve({ ...APP, output: '.e2e' }, BASE_ENV, { cacheDir: '.e2e/results/cache' })).toThrow(
+      `output ".e2e" would hold --cache-dir ${path.join('.e2e', 'results', 'cache')} under results/, which the run owns; move --cache-dir or the output`,
     );
   });
 

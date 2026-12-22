@@ -33,6 +33,7 @@ export default {
       }),
     },
   ],
+  output: '.e2e',
   cache: 'off',
 };
 `;
@@ -140,7 +141,7 @@ describe('test source location', () => {
     );
     expect(missed.code).toBe(2);
     expect(missed.stderr).toContain(
-      'NO_TESTS: 3 tests were collected but none is runnable: 1 not declared at a line a positional named: tests/direct.e2e.ts:2 names no test (declared at line 3), 2 file not selected by a positional argument; pass --pass-with-no-tests to allow this',
+      'NO_TESTS: 1 tests were collected but none is runnable: 1 not declared at a line a positional named: tests/direct.e2e.ts:2 names no test (declared at line 3); pass --pass-with-no-tests to allow this',
     );
 
     // A test the file registers from an imported module is declared there; line 3 of the importer names nothing.

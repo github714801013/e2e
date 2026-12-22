@@ -12,7 +12,7 @@ import type { Client } from '@modelcontextprotocol/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startFixtureApp, type FixtureApp } from '../helpers/fixture-app.ts';
 import { connectHttp, invoke, startGateway } from '../helpers/http-gateway.ts';
-import { createProject, type FixtureProject } from '../helpers/run-project.ts';
+import { createProject, jobStoreDir, type FixtureProject } from '../helpers/run-project.ts';
 
 const TOKEN = 'concurrency-token-0123456789abcdef';
 const JOB_TOOLS = ['run_test', 'get_test_status', 'get_test_report'];
@@ -482,7 +482,7 @@ setInterval(() => undefined, 1_000);
 
       // The run idles out, exits, and its output directory goes with it; its
       // report was already projected over IPC.
-      const runsDir = path.join(outputProject.dir, '.e2e', 'http-jobs', 'runs');
+      const runsDir = path.join(jobStoreDir(outputProject.dir), 'runs');
       const deadline = Date.now() + 30_000;
       for (;;) {
         let left: string[];
@@ -600,7 +600,7 @@ setInterval(() => undefined, 1_000);
       // The first run sealed on its deadline; the successor must not open a
       // second login beside it. Its directory goes when its child exits, and
       // the new run is the only one left.
-      const runsDir = path.join(project.dir, '.e2e', 'http-jobs', 'runs');
+      const runsDir = path.join(jobStoreDir(project.dir), 'runs');
       const before = new Set(existsSync(runsDir) ? readdirSync(runsDir) : []);
       const next = await submitJob(client.client, 'alpha', 'tests/quick.e2e.ts');
       expect(next.runId).not.toBe(first.runId);

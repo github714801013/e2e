@@ -59,6 +59,7 @@ const { engine } = createFakeEngine({
 
 export default {
   targets: [{ name: 'fake', engine, app: FAKE_APP }],
+  output: '.e2e',
   secrets: { password: '${PASSWORD}' },
   credentials: { buyer: { username: 'buyer@example.test', password: '${CREDENTIAL_PASSWORD}' } },
   agents: {

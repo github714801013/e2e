@@ -311,7 +311,7 @@ else console.log(${JSON.stringify(JSON.stringify(result))});`,
     expect(listed.scripts.map((script) => script.path)).toEqual(['tests/healthy/a.e2e.ts']);
   });
 
-  it('imports the matched candidates and any file that may declare a setup', async () => {
+  it('imports only the matched candidates, leaving setup files out when the scan did not match them', async () => {
     const dir = root();
     writeFiles(dir, 'tests/setup.e2e.ts', 'tests/consumer.e2e.ts');
     writeFileSync(path.join(dir, 'tests', 'setup.e2e.ts'), "import { test } from 'e2e';\n\ntest.setup('signs in', { session: 'tester' }, async () => {});\n");
@@ -330,12 +330,12 @@ console.log(JSON.stringify({ projectRoot: ${JSON.stringify(dir)}, pairs: [
     const scripts = await service(dir, cli);
 
     const listed = await scripts.listScripts({ keyword: 'fixture' }, new AbortController().signal);
-    // The setup file matched nothing, but a selected test may consume its session.
-    expect(readFileSync(calls, 'utf8').trim()).toBe('true consumer.e2e.ts,setup.e2e.ts');
+    // The setup file matched nothing, and an unmatched file is not imported.
+    expect(readFileSync(calls, 'utf8').trim()).toBe('true consumer.e2e.ts');
     expect(listed.scripts.map((script) => script.path)).toEqual(['tests/consumer.e2e.ts']);
   });
 
-  it('falls back to the full collection when the narrowed one fails', async () => {
+  it('reports a failed narrowed collection instead of falling back to the full one', async () => {
     const dir = root();
     writeFiles(dir, 'tests/forms.e2e.ts', 'tests/login.e2e.ts');
     const calls = path.join(dir, 'calls.txt');
@@ -348,9 +348,10 @@ else console.log(${JSON.stringify(JSON.stringify(collected(dir)))});`,
     );
     const scripts = await service(dir, cli);
 
-    const listed = await scripts.listScripts({ keyword: 'fixture' }, new AbortController().signal);
-    expect(readFileSync(calls, 'utf8').trim()).toBe('narrow\nfull');
-    expect(listed.scripts.map((script) => script.path)).toEqual(['tests/forms.e2e.ts', 'tests/login.e2e.ts']);
+    const error = await rejection(scripts.listScripts({ keyword: 'fixture' }, new AbortController().signal));
+    expect(error.code).toBe('COLLECTION_ERROR');
+    expect(error.message).toContain('collection failed (exit 2)');
+    expect(readFileSync(calls, 'utf8').trim()).toBe('narrow');
   });
 
   it('reports a file the collection could not read instead of failing', async () => {

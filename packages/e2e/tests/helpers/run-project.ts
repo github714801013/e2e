@@ -1,10 +1,12 @@
 /** Creates throwaway fixture projects and runs them through the built runner. */
 
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { web } from '@e2e-dev/web';
+import { defaultOutputDir } from '@e2e-dev/core/lib/config/resolve';
 import type { ListOptions, ListedPair, ListResult, RunOptions, RunOutcome } from '../../src/run/runner.ts';
 import type { E2EConfig } from '../../src/index.ts';
 import { createFakeEngine, FAKE_APP } from './fake-engine.ts';
@@ -54,9 +56,16 @@ export interface FixtureProject {
   cleanup(): void;
 }
 
+/** The job store directory the HTTP gateway keeps for a project. */
+export function jobStoreDir(projectDir: string): string {
+  const key = createHash('sha256').update(realpathSync.native(projectDir)).digest('hex').slice(0, 16);
+  return path.join(realpathSync.native(tmpdir()), 'e2e-http-jobs', key);
+}
+
 /** Writes fixture test files into a fresh project directory inside the package. */
 export function createProject(files: Readonly<Record<string, string>>): FixtureProject {
   const dir = path.join(TMP_ROOT, `p-${randomBytes(6).toString('hex')}`);
+  mkdirSync(dir, { recursive: true });
   for (const [relative, content] of Object.entries(files)) {
     const absolute = path.join(dir, relative);
     mkdirSync(path.dirname(absolute), { recursive: true });
@@ -65,7 +74,11 @@ export function createProject(files: Readonly<Record<string, string>>): FixtureP
   return {
     dir,
     // A browser the run just closed can still hold the directory on Windows.
-    cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }),
+    cleanup: () => {
+      rmSync(jobStoreDir(dir), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      rmSync(defaultOutputDir(dir), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    },
   };
 }
 
@@ -110,8 +123,9 @@ export async function runExisting(
   return run({
     cwd: project.dir,
     // Core knows no engine: a web target is served by the playwright engine
-    // the test explicitly passes, exactly as a project config would.
-    rawConfig: { targets: defaultTargets(options.appUrl), ...options.config },
+    // the test explicitly passes, exactly as a project config would. The
+    // fixture keeps its results in the project like a configured project.
+    rawConfig: { targets: defaultTargets(options.appUrl), output: '.e2e', ...options.config },
     env: fixtureEnv(options.appUrl),
     quiet: true,
     ...options.runOptions,
@@ -150,6 +164,7 @@ import { web } from '@e2e-dev/web';
 
 export default {
   targets: [{ name: 'web', engine: web(), app: { url: process.env.APP_URL! } }],
+  output: '.e2e',
   workers: ${workers},${extra}
 } satisfies E2EConfig;
 `;
@@ -165,6 +180,7 @@ import { createFakeEngine, FAKE_APP } from '../../helpers/fake-engine.ts';
 
 export default {
   targets: [{ name: 'fake', engine: createFakeEngine({ storage: true }).engine, app: FAKE_APP }],
+  output: '.e2e',
   workers: ${workers},${extra}
 } satisfies E2EConfig;
 `;

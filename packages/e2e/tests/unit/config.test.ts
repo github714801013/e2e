@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { discoverConfig } from '../../src/config/load.ts';
 import { engineApp } from '@e2e-dev/core/lib/config/app';
-import { isCiMode, type CliOverrides } from '@e2e-dev/core/lib/config/resolve';
+import { defaultOutputDir, isCiMode, type CliOverrides } from '@e2e-dev/core/lib/config/resolve';
 import { resolveConfig } from '../../src/config/resolve-run.ts';
 import { ConfigurationError, defineEngine } from '@e2e-dev/core/lib/engine/index';
 import { secrets } from '@e2e-dev/core/lib/secrets';
@@ -1424,14 +1424,14 @@ describe('resolveConfig', () => {
       throw new Error('resolved');
     };
 
-    it('defaults to .e2e, resolves from the project root, and --output wins over the config', () => {
-      expect(resolve({}).output).toBe(path.join(ROOT, '.e2e'));
-      expect(resolve({ output: 'results/e2e' }).output).toBe(path.join(ROOT, 'results', 'e2e'));
+    it('defaults to a directory under the system temp, resolves from the project root, and --output wins over the config', () => {
+      expect(resolve({}).output).toBe(defaultOutputDir(ROOT));
+      expect(resolve({ output: 'results/e2e' }).output).toBe(path.resolve(ROOT, 'results', 'e2e'));
       expect(resolveConfig({ targets: TARGETS, output: 'results' }, { projectRoot: ROOT, env: BASE_ENV, cli: { output: 'out' } }).output).toBe(
-        path.join(ROOT, 'out'),
+        path.resolve(ROOT, 'out'),
       );
-      // The default cache sits inside the default output, outside anything a run clears.
-      expect(resolve({}).cache.dir).toBe(path.join(ROOT, '.e2e', 'cache'));
+      // The default cache stays under the project, apart from the default output under temp.
+      expect(resolve({}).cache.dir).toBe(path.resolve(ROOT, '.e2e', 'cache'));
     });
 
     it('stays out of the digest', () => {
@@ -1439,33 +1439,40 @@ describe('resolveConfig', () => {
     });
 
     it('refuses a directory the run cannot own, with the reason', () => {
+      const outside = path.resolve(os.tmpdir(), '..', 'e2e-results-outside');
+      const tempOutput = path.join(os.tmpdir(), 'e2e-results-in-temp');
       expect(refusal({ output: '' })).toBe('output must be a non-empty path relative to the project root, got ""');
       expect(refusal({ output: 5 as never })).toContain('output must be a non-empty path');
       expect(refusal({ output: '.' })).toContain('output "." is the project root');
       expect(refusal({}, { output: './' })).toContain('--output "./" is the project root');
-      expect(refusal({ output: '../elsewhere' })).toContain(`output "../elsewhere" is outside the project root ${ROOT}`);
-      expect(refusal({ output: '/tmp/e2e-results' })).toContain('is outside the project root');
-      expect(refusal({ output: '.e2e/cache' })).toContain('is the cache directory .e2e/cache or inside it');
+      expect(refusal({ output: outside })).toContain(`output ${JSON.stringify(outside)} is outside the project root ${ROOT} and the system temp directory`);
+      expect(resolve({ output: tempOutput }).output).toBe(path.resolve(tempOutput));
+      expect(refusal({ output: '.e2e/cache' })).toContain(`is the cache directory ${path.join('.e2e', 'cache')} or inside it`);
       expect(refusal({ output: 'store/results', cache: { dir: 'store' } })).toContain('is the cache directory store or inside it');
-      expect(refusal({ output: 'out', cache: { dir: 'out/results/cache' } })).toContain('would hold cache.dir out/results/cache under results/');
+      expect(refusal({ output: 'out', cache: { dir: 'out/results/cache' } })).toContain(
+        `would hold cache.dir ${path.join('out', 'results', 'cache')} under results/`,
+      );
       expect(refusal({ output: 'tests' })).toContain('holds tests, where the tests glob "tests/**/*.e2e.ts" finds test files');
-      expect(refusal({ output: 'e2e', tests: ['e2e/smoke/**/*.e2e.ts'] })).toContain('holds e2e/smoke');
+      expect(refusal({ output: 'e2e', tests: ['e2e/smoke/**/*.e2e.ts'] })).toContain(`holds ${path.join('e2e', 'smoke')}`);
       expect(refusal({ output: 'e2e', tests: 'e2e/login.e2e.ts' })).toContain('holds e2e,');
     });
 
     it('reads a directory whose name starts with two dots as a directory inside, not a way out', () => {
-      expect(resolve({ output: '..reports' }).output).toBe(path.join(ROOT, '..reports'));
-      expect(resolve({ output: 'out/...e2e' }).output).toBe(path.join(ROOT, 'out', '...e2e'));
+      expect(resolve({ output: '..reports' }).output).toBe(path.resolve(ROOT, '..reports'));
+      expect(resolve({ output: 'out/...e2e' }).output).toBe(path.resolve(ROOT, 'out', '...e2e'));
       expect(refusal({ output: '.cache/..results', cache: { dir: '.cache' } })).toContain('is the cache directory .cache or inside it');
-      expect(refusal({ cache: { dir: '.e2e/results/..cache' } })).toContain('would hold cache.dir .e2e/results/..cache under results/');
-      expect(refusal({ output: 'out', tests: 'out/..specs/**/*.e2e.ts' })).toContain('holds out/..specs');
+      expect(refusal({ output: '.e2e', cache: { dir: '.e2e/results/..cache' } })).toContain(
+        `would hold cache.dir ${path.join('.e2e', 'results', '..cache')} under results/`,
+      );
+      expect(refusal({ output: 'out', tests: 'out/..specs/**/*.e2e.ts' })).toContain(`holds ${path.join('out', '..specs')}`);
     });
 
-    it('names the default output when it is the one refused', () => {
-      expect(refusal({ cache: { dir: '.e2e' } })).toBe(
-        'output ".e2e" (the default) is the cache directory .e2e or inside it; keep results and the replay cache apart',
+    it('names the default output when it is the one refused, and an explicit output otherwise', () => {
+      const fallback = defaultOutputDir(ROOT);
+      expect(refusal({ cache: { dir: fallback } })).toContain(
+        `output ${JSON.stringify(fallback)} (the default) is the cache directory `,
       );
-      expect(refusal({ tests: '.e2e/**/*.e2e.ts' })).toContain('output ".e2e" (the default) holds .e2e,');
+      expect(refusal({ output: '.e2e', tests: '.e2e/**/*.e2e.ts' })).toContain('output ".e2e" holds .e2e,');
     });
 
     it('compares paths through symlinks, so one directory spelled two ways is one directory', () => {
@@ -1483,13 +1490,17 @@ describe('resolveConfig', () => {
         );
         // A cache the run would clear with <output>/results, however it is spelled.
         expect(() =>
-          resolveConfig({ targets: TARGETS, cache: { dir: path.join(link, '.e2e', 'results', 'cache') } }, { projectRoot: real, env: BASE_ENV }),
-        ).toThrow('output ".e2e" (the default) would hold cache.dir .e2e/results/cache under results/');
+          resolveConfig(
+            { targets: TARGETS, output: '.e2e', cache: { dir: path.join(link, '.e2e', 'results', 'cache') } },
+            { projectRoot: real, env: BASE_ENV },
+          ),
+        ).toThrow(`output ".e2e" would hold cache.dir ${path.join('.e2e', 'results', 'cache')} under results/`);
         expect(() =>
           resolveConfig({ targets: TARGETS }, { projectRoot: real, env: BASE_ENV, cli: { output: link } }),
         ).toThrow(`--output ${JSON.stringify(link)} is the project root`);
         // A link whose target does not exist yet is followed: the run's writes land where it points.
-        fs.symlinkSync(path.join(base, 'elsewhere', 'results'), path.join(real, 'dangling'));
+        const outsideResults = path.join(path.resolve(os.tmpdir(), '..'), 'e2e-results-outside', 'results');
+        fs.symlinkSync(outsideResults, path.join(real, 'dangling'));
         for (const output of ['dangling', 'dangling/nested']) {
           expect(() => resolveConfig({ targets: TARGETS }, { projectRoot: real, env: BASE_ENV, cli: { output } })).toThrow(
             `--output ${JSON.stringify(output)} is outside the project root ${real}`,
@@ -1501,7 +1512,7 @@ describe('resolveConfig', () => {
         );
         fs.symlinkSync('.e2e/cache', path.join(real, 'into-cache'));
         expect(() => resolveConfig({ targets: TARGETS }, { projectRoot: real, env: BASE_ENV, cli: { output: 'into-cache' } })).toThrow(
-          '--output "into-cache" is the cache directory .e2e/cache or inside it',
+          `--output "into-cache" is the cache directory ${path.join('.e2e', 'cache')} or inside it`,
         );
       } finally {
         fs.rmSync(base, { recursive: true, force: true });
@@ -1522,9 +1533,9 @@ describe('resolveConfig', () => {
     });
 
     it('accepts an output beside the tests, or inside a glob rooted higher up', () => {
-      expect(resolve({ output: 'results', tests: ['tests/**/*.e2e.ts', '!results/**'] }).output).toBe(path.join(ROOT, 'results'));
-      expect(resolve({ output: 'results', tests: '**/*.e2e.ts' }).output).toBe(path.join(ROOT, 'results'));
-      expect(resolve({ output: 'out', cache: { dir: 'out/replays' } }).cache.dir).toBe(path.join(ROOT, 'out', 'replays'));
+      expect(resolve({ output: 'results', tests: ['tests/**/*.e2e.ts', '!results/**'] }).output).toBe(path.resolve(ROOT, 'results'));
+      expect(resolve({ output: 'results', tests: '**/*.e2e.ts' }).output).toBe(path.resolve(ROOT, 'results'));
+      expect(resolve({ output: 'out', cache: { dir: 'out/replays' } }).cache.dir).toBe(path.resolve(ROOT, 'out', 'replays'));
     });
   });
 });

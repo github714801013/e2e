@@ -25,6 +25,7 @@ import { createFakeEngine, FAKE_APP } from '../../helpers/fake-engine.ts';
 
 export default {
   tests: 'tests/**/*.e2e.ts',
+  output: '.e2e',
   targets: [{ name: 'fake', engine: createFakeEngine({}).engine, app: ${app} }],
   workers: 1,
   cache: 'off',

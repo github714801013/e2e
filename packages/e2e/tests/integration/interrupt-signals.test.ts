@@ -45,6 +45,7 @@ const node = { ref: { id: 'n1', revision: '' }, role: 'button', name: 'Go', stat
 
 export default {
   tests: 'tests/**/*.e2e.ts',
+  output: '.e2e',
   targets: [{ name: 'fake', engine: defineEngine({
     name: 'signal-fake',
     version: '1.0.0',
@@ -153,6 +154,7 @@ import { web } from '@e2e-dev/web';
 
 export default {
   tests: 'tests/**/*.e2e.ts',
+  output: '.e2e',
   targets: [{ name: 'web', engine: web(), app: { url: ${JSON.stringify(appUrl)} } }],
   timeout: 60_000,
   cleanupTimeout: ${CLEANUP_TIMEOUT_MS},

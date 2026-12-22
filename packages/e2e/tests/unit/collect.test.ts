@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { collect, excludingEntry, relativeToRoot, selectPositionals } from '../../src/collect/collect.ts';
+import { collect, collectSetups, excludingEntry, relativeToRoot, selectPositionals } from '../../src/collect/collect.ts';
 import { resolveConfig } from '../../src/config/resolve-run.ts';
 import { stubEngine } from '../helpers/fake-engine.ts';
 
@@ -232,10 +232,10 @@ describe('collect', () => {
       await expect(collect(config)).rejects.toThrow(/failed to collect tests\/broken\/b\.e2e\.ts/);
       const narrowed = await collect(config, [], undefined, 'tests/healthy');
       expect(narrowed.files.map((file) => file.file)).toEqual(['tests/healthy/a.e2e.ts']);
-      expect(narrowed.uncollected.map((file) => file.file)).toEqual(['tests/broken/b.e2e.ts']);
+      expect(narrowed.uncollected).toEqual([]);
       const absolute = await collect(config, [], undefined, path.join(projectRoot, 'tests', 'healthy'));
       expect(absolute.files.map((file) => file.file)).toEqual(['tests/healthy/a.e2e.ts']);
-      expect(absolute.uncollected.map((file) => file.file)).toEqual(['tests/broken/b.e2e.ts']);
+      expect(absolute.uncollected).toEqual([]);
       await expect(collect(config, [], undefined, 'tests/broken')).rejects.toThrow(/failed to collect tests\/broken\/b\.e2e\.ts/);
       await expect(collect(config, [], undefined, '')).rejects.toThrow(/failed to collect tests\/broken\/b\.e2e\.ts/);
       // A listing keeps what it could read, so a caller that reports the rest still gets the list.
@@ -247,7 +247,7 @@ describe('collect', () => {
     }
   });
 
-  it('imports only the named files on request, and every discovered file otherwise', async () => {
+  it('imports only the named files by default, and every discovered file when asked to', async () => {
     const projectRoot = mkdtempSync(path.join(tmpdir(), 'e2e-imports-'));
     try {
       mkdirSync(path.join(projectRoot, 'tests', 'healthy'), { recursive: true });
@@ -259,12 +259,90 @@ describe('collect', () => {
         { projectRoot, env: {} as NodeJS.ProcessEnv },
       );
 
-      const named = await collect(config, ['tests/healthy/a.e2e.ts'], undefined, undefined, false, true);
+      const named = await collect(config, ['tests/healthy/a.e2e.ts']);
       expect(named.files.map((file) => file.file)).toEqual(['tests/healthy/a.e2e.ts']);
       // The broken file outside the names is never imported.
       expect(named.uncollected).toEqual([]);
-      const all = await collect(config, ['tests/healthy/a.e2e.ts'], undefined, undefined, true);
+      const all = await collect(config, ['tests/healthy/a.e2e.ts'], undefined, undefined, true, false);
       expect(all.uncollected.map((file) => file.file)).toEqual(['tests/broken/b.e2e.ts']);
+    } finally {
+      rmSync(projectRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('imports only the setup file a selected test consumes', async () => {
+    const projectRoot = mkdtempSync(path.join(tmpdir(), 'e2e-setup-on-demand-'));
+    try {
+      mkdirSync(path.join(projectRoot, 'tests'), { recursive: true });
+      for (const [file, source] of Object.entries({
+        'tests/auth.setup.e2e.ts': "import { test } from 'e2e';\ntest.setup('sign in', { sessions: ['member'] }, async () => {});\n",
+        'tests/other.setup.e2e.ts': "import { test } from 'e2e';\ntest.setup('other', { sessions: ['other'] }, async () => {});\n",
+        'tests/consumer.e2e.ts': "import { test } from 'e2e';\ntest('needs member', { session: 'member' }, async () => {});\n",
+        'tests/broken.e2e.ts': 'const broken = ;\n',
+      })) {
+        writeFileSync(path.join(projectRoot, file), source);
+      }
+      const config = resolveConfig(
+        { targets: [{ name: 'web', engine: stubEngine('web') }], tests: 'tests/**/*.e2e.ts' },
+        { projectRoot, env: {} as NodeJS.ProcessEnv },
+      );
+
+      const collection = await collect(config, ['tests/consumer.e2e.ts']);
+      // 只导入选中的测试与它消费的 setup 文件，无关 setup 和坏文件都不加载
+      expect(collection.files.map((file) => file.file)).toEqual(['tests/auth.setup.e2e.ts', 'tests/consumer.e2e.ts']);
+      expect(collection.uncollected).toEqual([]);
+      expect(collection.files.find((file) => file.file === 'tests/auth.setup.e2e.ts')?.selected).toBe(false);
+      expect(collection.tests.filter((test) => test.kind === 'setup').map((test) => test.sessions)).toEqual([['member']]);
+    } finally {
+      rmSync(projectRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('finds a setup file whose session name is computed at runtime', async () => {
+    const projectRoot = mkdtempSync(path.join(tmpdir(), 'e2e-setup-dynamic-'));
+    try {
+      mkdirSync(path.join(projectRoot, 'tests'), { recursive: true });
+      writeFileSync(
+        path.join(projectRoot, 'tests', 'dynamic.setup.e2e.ts'),
+        "import { test } from 'e2e';\nconst name = ['mem', 'ber'].join('');\ntest.setup('dynamic', { sessions: [name] }, async () => {});\n",
+      );
+      writeFileSync(
+        path.join(projectRoot, 'tests', 'consumer.e2e.ts'),
+        "import { test } from 'e2e';\ntest('needs member', { session: 'member' }, async () => {});\n",
+      );
+      const config = resolveConfig(
+        { targets: [{ name: 'web', engine: stubEngine('web') }], tests: 'tests/**/*.e2e.ts' },
+        { projectRoot, env: {} as NodeJS.ProcessEnv },
+      );
+
+      const collection = await collect(config, ['tests/consumer.e2e.ts']);
+      expect(collection.files.map((file) => file.file)).toEqual(['tests/consumer.e2e.ts', 'tests/dynamic.setup.e2e.ts']);
+      expect(collection.tests.filter((test) => test.kind === 'setup').map((test) => test.sessions)).toEqual([['member']]);
+    } finally {
+      rmSync(projectRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('collects only the setup files needed for the sessions of an in-memory test', async () => {
+    const projectRoot = mkdtempSync(path.join(tmpdir(), 'e2e-setup-collection-'));
+    try {
+      mkdirSync(path.join(projectRoot, 'tests'), { recursive: true });
+      for (const [file, source] of Object.entries({
+        'tests/auth.setup.e2e.ts': "import { test } from 'e2e';\ntest.setup('sign in', { sessions: ['member'] }, async () => {});\n",
+        'tests/other.setup.e2e.ts': "import { test } from 'e2e';\ntest.setup('other', { sessions: ['other'] }, async () => {});\n",
+        'tests/ordinary.e2e.ts': "import { test } from 'e2e';\ntest('ordinary', async () => {});\n",
+      })) {
+        writeFileSync(path.join(projectRoot, file), source);
+      }
+      const config = resolveConfig(
+        { targets: [{ name: 'web', engine: stubEngine('web') }], tests: 'tests/**/*.e2e.ts' },
+        { projectRoot, env: {} as NodeJS.ProcessEnv },
+      );
+
+      expect((await collectSetups(config, [])).files).toEqual([]);
+      const collection = await collectSetups(config, ['member']);
+      expect(collection.files.map((file) => file.file)).toEqual(['tests/auth.setup.e2e.ts']);
+      expect(collection.uncollected).toEqual([]);
     } finally {
       rmSync(projectRoot, { recursive: true, force: true });
     }

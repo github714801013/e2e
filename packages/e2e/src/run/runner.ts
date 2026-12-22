@@ -3,15 +3,14 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { discoverConfig, loadConfigModule, missingConfigError } from '../config/load.ts';
-import { isCiMode, type CliOverrides, type ResolvedTarget } from '@e2e-dev/core/lib/config/resolve';
+import { isCiMode, resolveOutputDir, type CliOverrides, type ResolvedTarget } from '@e2e-dev/core/lib/config/resolve';
 import { resolveConfig, type ResolvedRunConfig, type RunCliOverrides } from '../config/resolve-run.ts';
 import type { ResolvedConfig } from '@e2e-dev/core/lib/config/resolve';
 import { collect, collectInMemory, collectSetups, type Collection, type UncollectedFile } from '../collect/collect.ts';
 import { DynamicRunInput, type PendingSubmission } from './dynamic-input.ts';
 import { DynamicPlan, dynamicAdditions } from './dynamic-plan.ts';
-import type { ModuleRegistration } from '../collect/registry.ts';
+import { consumedSessionsOfRegistration, type ModuleRegistration } from '../collect/registry.ts';
 import {
-  consumesSession,
   repeatEach,
   select,
   selectTargets,
@@ -333,22 +332,15 @@ export interface InMemoryExplore {
 }
 
 /**
- * Collects one dynamic submission. A project can hold thousands of scripts,
- * and importing every discovered file for each submission exhausts the heap,
- * so only the files the submission names are imported. A test that consumes a
- * session whose setup lives in another file still needs the full collection:
- * when the named files alone produce no setup for it, collect everything as
- * a normal run does.
+ * Collects one dynamic submission, importing the files the submission names
+ * and only the setup files its selected tests need.
  */
 async function collectSubmission(
   config: ResolvedConfig,
   files: readonly string[],
   graph: string | undefined,
 ): Promise<Collection> {
-  const named = await collect(config, files, graph, undefined, false, true);
-  const produced = new Set(named.tests.flatMap((test) => test.sessions));
-  const needsSetup = named.tests.some((test) => test.options.session !== undefined && !produced.has(test.options.session));
-  return needsSetup ? collect(config, files, graph) : named;
+  return collect(config, files, graph, undefined, false, true);
 }
 
 /** How long a reporter's `onRunFinished` may take before the run stops waiting for it. */
@@ -398,9 +390,9 @@ export interface ListOptions
    */
   allowUncollected?: boolean | undefined;
   /**
-   * Import only the files `files` or `prefix` select (`--imports-named`),
-   * instead of every discovered file. A session a selected test consumes must
-   * then have its setup file named too; collection fails otherwise.
+   * Kept for compatibility with `--imports-named`. Collection always imports
+   * only the files `files` or `prefix` select, plus the setup files their
+   * selected tests' sessions need.
    */
   importsNamed?: boolean | undefined;
 }
@@ -513,7 +505,7 @@ export async function listSelection(options: ListOptions, notice: (message: stri
     undefined,
     runOptions.prefix,
     runOptions.allowUncollected === true,
-    options.importsNamed === true,
+    true,
   );
   const inputs = await selectionInputs(runOptions, config);
   const first = select(collection, config, inputs.filters, runOptions.passWithNoTests !== undefined ? { passWithNoTests: runOptions.passWithNoTests } : {});
@@ -983,7 +975,7 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
     // nothing reading it waits on a slow one; the rows they resolve with
     // print under the summary. A config that never loaded still has the
     // built-in reporters, resolved against the working directory.
-    const outputDir = loaded.config?.output ?? path.resolve(cwd, options.output ?? '.e2e');
+    const outputDir = loaded.config?.output ?? resolveOutputDir(undefined, options.output, cwd);
     await host.finish({
       report,
       status,
@@ -1097,7 +1089,7 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
                   config.projectRoot,
                   options.tests.file,
                   options.tests.registration,
-                  consumesSession(options.tests.registration) ? await collectSetups(config) : undefined,
+                  await collectSetups(config, consumedSessionsOfRegistration(options.tests.registration)),
                 );
           const inputs = await selectionInputs(options, config);
           lastRun = inputs.lastRun;
@@ -1644,7 +1636,7 @@ type SelectionRunOptions = Pick<
   prefix?: string | undefined;
   /** From `list`'s `--allow-uncollected`: keep a failure out of the way instead of failing. */
   allowUncollected?: boolean | undefined;
-  /** From `list`'s `--imports-named`: import only the files the listing names. */
+  /** From `list`'s `--imports-named`: kept for compatibility; listing always collects on demand. */
   importsNamed?: boolean | undefined;
 };
 

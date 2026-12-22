@@ -90,6 +90,7 @@ describe('SessionHost', { timeout: 60_000 }, () => {
         const config = resolveConfig(
           {
             targets: [{ name: 'kiosk', engine: engine().engine, app: options.app ?? FAKE_APP }],
+            output: '.e2e',
             credentials: { admin: { username: 'admin', password: 'kiosk-pw' } },
             ...(options.secrets === undefined ? {} : { secrets: options.secrets }),
             ...(options.services === undefined ? {} : { services: options.services }),
@@ -102,7 +103,7 @@ describe('SessionHost', { timeout: 60_000 }, () => {
       },
       loadEngineConfig: async (session) => {
         options.onEngineSession?.(session);
-        return resolveConfig({ targets: [{ engine: engine().engine, ...(session.app === undefined ? {} : { app: session.app }) }] } as never, { projectRoot: dir, env: {} });
+        return resolveConfig({ output: '.e2e', targets: [{ engine: engine().engine, ...(session.app === undefined ? {} : { app: session.app }) }] } as never, { projectRoot: dir, env: {} });
       },
       env: {},
       headed: options.headed ?? false,

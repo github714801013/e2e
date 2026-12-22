@@ -6,7 +6,7 @@ import path from 'node:path';
 import { envFlag, envValue } from '../internal/env.ts';
 import { ConfigurationError } from '../internal/errors.ts';
 import { canonicalDigest, sha256Hex } from '../internal/ids.ts';
-import { isStrictlyInside, realpathOfExisting } from '../internal/paths.ts';
+import { isStrictlyInside, onDiskPath, realpathOfExisting } from '../internal/paths.ts';
 import type { ImageTolerance } from '../internal/image.ts';
 import { didYouMean } from '../internal/suggest.ts';
 import { isRecordingMode, legacyTraceSpelling, RECORDING_MODES, type RecordingKind, type ResolvedRecording } from '../internal/recording-modes.ts';
@@ -66,7 +66,7 @@ export interface ResolvedConfig {
   readonly workers: number;
   /** Host store every produced artifact is handed to; undefined keeps files local only. */
   readonly artifactStore: ArtifactStore | undefined;
-  /** Absolute directory the run writes its results to: `--output`, else the config's `output`, else `<projectRoot>/.e2e`. */
+  /** Absolute directory the run writes its results to: `--output`, else the config's `output`, else a project-keyed directory under the system temp directory. */
   readonly output: string;
   /** Where `toHaveScreenshot` keeps a stored screenshot, from the project root: the config's `snapshotPathTemplate`, else beside the test file. */
   readonly snapshotPathTemplate: string;
@@ -524,12 +524,17 @@ function nearestExisting(target: string): string | undefined {
   }
 }
 
-const DEFAULT_OUTPUT_DIR = '.e2e';
+// 默认结果目录放在系统临时目录，并按项目绝对路径哈希隔离，避免在仓库内生成 .e2e。
+export function defaultOutputDir(projectRoot: string): string {
+  const root = onDiskPath(path.resolve(projectRoot));
+  return path.join(onDiskPath(os.tmpdir()), 'e2e-output', sha256Hex(root).slice(0, 16));
+}
 
 /**
  * Resolves the results directory (`--output` over the config's `output`,
- * defaulting to `.e2e`) from `projectRoot` without validating the rest of
- * the project config.
+ * defaulting to a stable directory for the project under the system temp
+ * directory) from `projectRoot` without validating the rest of the project
+ * config.
  */
 export function resolveOutputDir(
   configured: unknown,
@@ -541,15 +546,15 @@ export function resolveOutputDir(
   if (value !== undefined && (typeof value !== 'string' || value.trim() === '')) {
     throw new ConfigurationError('INVALID_CONFIG', `${where} must be a non-empty path relative to the project root, got ${describeValue(value)}`);
   }
-  return path.resolve(projectRoot, (value as string | undefined) ?? DEFAULT_OUTPUT_DIR);
+  return value === undefined ? defaultOutputDir(projectRoot) : path.resolve(projectRoot, value as string);
 }
 
 /**
  * Resolves the results directory, `--output` over the config's `output`,
  * from the project root. A run clears `<output>/results` and writes over
  * its reports, so the directory must be one it can own: a directory (or a
- * path that does not exist yet) inside the project root and not the root
- * itself, not holding the directory a test glob scans, not the cache
+ * path that does not exist yet) inside the project root or the system temp
+ * directory, neither of them the directory itself, not holding the directory a test glob scans, not the cache
  * directory or inside it, and not wrapping the cache in a directory the run
  * clears or owns. Every path is compared through the filesystem, with the
  * symlinks of its nearest existing ancestor resolved and a dangling one
@@ -567,7 +572,7 @@ function resolveOutput(
   const where = flag === undefined ? 'output' : '--output';
   const value: unknown = flag ?? configured;
   const output = resolveOutputDir(configured, flag, projectRoot);
-  const named = value === undefined ? `${where} "${DEFAULT_OUTPUT_DIR}" (the default)` : `${where} ${JSON.stringify(value)}`;
+  const named = value === undefined ? `${where} ${JSON.stringify(defaultOutputDir(projectRoot))} (the default)` : `${where} ${JSON.stringify(value)}`;
   const refuse = (reason: string): never => {
     throw new ConfigurationError('INVALID_CONFIG', `${named} ${reason}`);
   };
@@ -575,7 +580,10 @@ function resolveOutput(
   const real = realpathOfExisting(output);
   const cache = realpathOfExisting(cacheDir);
   if (real === root) refuse("is the project root; the run clears <output>/results, so name a directory of its own, such as '.e2e'");
-  if (!isWithin(real, root)) refuse(`is outside the project root ${projectRoot}; name a directory inside it`);
+  const tmpRoot = onDiskPath(os.tmpdir());
+  const inProject = isStrictlyInside(root, real);
+  const inTemp = isStrictlyInside(tmpRoot, onDiskPath(output));
+  if (!inProject && !inTemp) refuse(`is outside the project root ${projectRoot} and the system temp directory ${tmpRoot}; name a directory inside one of them`);
   const existing = nearestExisting(output);
   if (existing !== undefined && !statSync(existing).isDirectory()) {
     refuse(
@@ -584,7 +592,7 @@ function resolveOutput(
         : `is under the file ${path.relative(root, realpathOfExisting(existing))}; name a directory, which the run creates when it is missing`,
     );
   }
-  if (isWithin(real, cache)) refuse(`is the cache directory ${path.relative(root, cache)} or inside it; keep results and the replay cache apart`);
+  if (real === cache || (isWithin(cache, root) && isWithin(real, cache))) refuse(`is the cache directory ${path.relative(root, cache)} or inside it; keep results and the replay cache apart`);
   for (const owned of OUTPUT_OWNED_DIRS) {
     if (isWithin(cache, realpathOfExisting(path.join(output, owned)))) {
       refuse(`would hold ${cacheSource} ${path.relative(root, cache)} under ${owned}/, which the run owns; move ${cacheSource} or the output`);

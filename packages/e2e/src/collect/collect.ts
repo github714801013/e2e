@@ -13,6 +13,7 @@ import type { ResolvedConfig } from '@e2e-dev/core/lib/config/resolve';
 import { staticSecretLedger } from '@e2e-dev/core/lib/run/secrecy';
 import { declarationSite } from './fixture-errors.ts';
 import {
+  consumedSessionsOfTest,
   groupChain,
   groupTitles,
   outermostSerialGroup,
@@ -20,6 +21,7 @@ import {
   type ModuleRegistration,
   type RegisteredTest,
 } from './registry.ts';
+import { scanSetupFiles } from './setup-scan.ts';
 import { parallelPlacements, type ParallelPlacement } from './parallel.ts';
 import type { SourceLocation } from '@e2e-dev/core/lib/internal/source';
 import type { TestIdentity } from '@e2e-dev/core/lib/run/records';
@@ -83,10 +85,11 @@ export interface CollectedFile {
 
 export interface Collection {
   /**
-   * Every file the config globs discovered, collected. Positionals mark
-   * files `selected` rather than dropping the rest: a setup test that
-   * produces a session a selected test consumes runs wherever it lives, so
-   * `e2e run login.e2e.ts` works without also naming `auth.setup.e2e.ts`.
+   * Every file the collection imported: files selected by positionals or a
+   * prefix, plus setup files that produce sessions those tests consume.
+   * Positionals mark files `selected`; a needed setup file stays unselected
+   * so only its setup tests run, which makes `e2e run login.e2e.ts` work
+   * without also naming `auth.setup.e2e.ts`.
    */
   readonly files: readonly CollectedFile[];
   readonly tests: readonly CollectedTest[];
@@ -103,8 +106,8 @@ export interface Collection {
    */
   readonly unmatchedPositionals: readonly string[];
   /**
-   * Files positionals left unselected that failed to collect. Only a narrowed
-   * run keeps going past one. A selected test whose session has no setup test
+   * Files the collection tried to import but could not collect. A narrowed
+   * run keeps going past one; a selected test whose session has no setup test
    * gets these files named in its error, since the setup may be in one.
    */
   readonly uncollected: readonly UncollectedFile[];
@@ -466,15 +469,65 @@ export function collectInMemory(
 }
 
 /**
- * Collects every file the config globs discover for its setup tests alone:
- * no file is selected, so none of its ordinary tests runs, and a file that
- * fails to collect is kept in `uncollected` rather than failing the run, as
- * a file positionals left out is.
+ * Collects the files that declare setup tests needed by `sessions`: no file
+ * is selected, so none of its ordinary tests runs, and a file that fails to
+ * collect is kept in `uncollected` rather than failing the run.
  */
-export async function collectSetups(config: ResolvedConfig): Promise<Collection> {
-  const discovered = discoverFiles(config.projectRoot, config.tests);
-  const { files, uncollected } = await collectFiles(config, discovered, () => false, true, false, new Map(), undefined);
+export async function collectSetups(config: ResolvedConfig, sessions: readonly string[]): Promise<Collection> {
+  const files: CollectedFile[] = [];
+  const uncollected: UncollectedFile[] = [];
+  if (sessions.length > 0) {
+    const discovered = discoverFiles(config.projectRoot, config.tests);
+    await collectSetupProducers(config, discovered, new Set(), sessions, files, uncollected, undefined, false);
+    sortByDiscovered(files, discovered);
+    sortByDiscovered(uncollected, discovered);
+  }
   return { files, tests: files.flatMap((entry) => entry.tests), nearMisses: [], unmatchedPositionals: [], uncollected };
+}
+
+function sortByDiscovered<T extends { readonly file: string }>(entries: T[], discovered: readonly string[]): void {
+  const order = new Map(discovered.map((file, index) => [file, index]));
+  entries.sort((left, right) => (order.get(left.file) ?? 0) - (order.get(right.file) ?? 0));
+}
+
+async function collectSetupProducers(
+  config: ResolvedConfig,
+  discovered: readonly string[],
+  imported: Set<string>,
+  required: readonly string[],
+  files: CollectedFile[],
+  uncollected: UncollectedFile[],
+  graph: string | undefined,
+  allowUncollected: boolean,
+): Promise<void> {
+  const missing = (): string[] => {
+    const produced = new Set<string>();
+    for (const file of files) {
+      for (const test of file.tests) {
+        if (test.kind === 'setup') for (const session of test.sessions) produced.add(session);
+      }
+    }
+    return required.filter((session) => !produced.has(session));
+  };
+  if (missing().length === 0) return;
+  const candidates = discovered.filter((file) => !imported.has(file));
+  const scan = await scanSetupFiles(config.projectRoot, candidates, missing());
+  const importUntilProduced = async (batch: readonly string[]): Promise<void> => {
+    for (const file of batch) {
+      if (missing().length === 0) return;
+      if (imported.has(file)) continue;
+      imported.add(file);
+      const result = await collectFiles(config, [file], () => false, true, allowUncollected, new Map(), graph);
+      files.push(...result.files);
+      uncollected.push(...result.uncollected);
+    }
+  };
+  // shortcut: 动态 session 名无法从文本定位，回退仅检查声明 test.setup( 的文件，setup 声明文件过多时需升级为静态索引
+  await importUntilProduced(scan.named);
+  if (missing().length > 0) {
+    const named = new Set(scan.named);
+    await importUntilProduced(scan.setupFiles.filter((file) => !named.has(file)));
+  }
 }
 
 /**
@@ -504,21 +557,17 @@ function collectionPrefix(projectRoot: string, prefix: string): string {
 
 /**
  * Runs collection: resolves globs, sorts matched files by code point, imports
- * each module once in the collection realm, and records which files any
- * positional arguments selected. Every discovered file is imported even when
- * positionals name a few, because selection needs the whole picture: the
- * setup test a selected test's session depends on may live in a file no
- * positional named; `importSelectedOnly` opts out, and then the caller names
- * that setup file too. A collection error in a selected file, or anywhere in an
- * unnarrowed run, fails the run; one in a file positionals left out is kept
- * in `uncollected`, so a half-written file elsewhere in the suite does not
- * stop `e2e run tests/one.e2e.ts`. `prefix` narrows the same way for a caller
- * naming a literal path prefix, such as `e2e list --prefix`. `allowUncollected`
- * keeps a selected file's failure in `uncollected` too, for a caller that
- * lists rather than runs. `importSelectedOnly` imports just the files the
- * positionals or prefix select (`e2e list --imports-named`), so a listing
- * that names its files pays only for them; a caller must then name any setup
- * file a selected test's session needs.
+ * each needed module once in the collection realm, and records which files
+ * any positional arguments selected. By default only files selected by
+ * positionals or a prefix are imported, plus the setup files that produce
+ * sessions those selected tests consume; `importSelectedOnly = false` imports
+ * every discovered file. A collection error in a selected file, or anywhere
+ * in an unnarrowed run, fails the run; one in an unselected setup candidate
+ * is kept in `uncollected`, so a half-written file elsewhere in the suite
+ * does not stop `e2e run tests/one.e2e.ts`. `prefix` narrows the same way for
+ * a caller naming a literal path prefix, such as `e2e list --prefix`.
+ * `allowUncollected` keeps a selected file's failure in `uncollected` too,
+ * for a caller that lists rather than runs.
  */
 export async function collect(
   config: ResolvedConfig,
@@ -526,25 +575,41 @@ export async function collect(
   graph?: string,
   prefix?: string,
   allowUncollected = false,
-  importSelectedOnly = false,
+  importSelectedOnly = true,
 ): Promise<Collection> {
   const discovered = discoverFiles(config.projectRoot, config.tests);
   const { files: positionalFiles, unmatched, lines } = selectPositionals(config.projectRoot, discovered, positionals);
   const narrowedTo = prefix === undefined ? undefined : collectionPrefix(config.projectRoot, prefix);
   const selectedFiles = narrowedTo === undefined ? positionalFiles : positionalFiles.filter((file) => file.startsWith(narrowedTo));
   const selected = new Set(selectedFiles);
-  const importable = importSelectedOnly && selectedFiles.length > 0 ? selectedFiles : discovered;
+  const narrowed = positionals.length > 0 || (narrowedTo !== undefined && narrowedTo !== '');
+  const importable = importSelectedOnly ? selectedFiles : discovered;
   const { files, uncollected } = await collectFiles(
     config,
     importable,
     (file) => selected.has(file),
     // An empty prefix selects every discovered file, so a failure in any of
     // them still fails the list unless the caller allows it.
-    positionals.length > 0 || (narrowedTo !== undefined && narrowedTo !== ''),
+    narrowed,
     allowUncollected,
     lines,
     graph,
   );
+  if (narrowed && importable.length < discovered.length) {
+    const required = new Set<string>();
+    for (const entry of files) {
+      for (const test of entry.tests) {
+        if (!test.selected) continue;
+        for (const session of consumedSessionsOfTest(test)) required.add(session);
+      }
+    }
+    if (required.size > 0) {
+      const imported = new Set(importable);
+      await collectSetupProducers(config, discovered, imported, [...required], files, uncollected, graph, allowUncollected);
+      sortByDiscovered(files, discovered);
+      sortByDiscovered(uncollected, discovered);
+    }
+  }
   return {
     files,
     tests: files.flatMap((file) => file.tests),

@@ -25,6 +25,7 @@ describe('动态公开 Runner', () => {
       'e2e.config.ts': `import { web } from '@e2e-dev/web';
 export default {
   targets: [{ name: 'web', engine: web(), app: { url: ${JSON.stringify(app.url)} } }],
+  output: '.e2e',
   workers: 2, retries: 0, timeout: 30000,
 };`,
       'tests/auth.e2e.ts': `import { appendFileSync } from 'node:fs';
@@ -92,7 +93,7 @@ test('B', { session: 'tester' }, async ({ app, screen }) => {
   it('只报告提交的测试，空队列保持开放，重复文件独立执行且封口拒绝新提交', async () => {
     const fixture = createProject({
       'e2e.config.ts': `import { createFakeEngine, FAKE_APP } from '../../helpers/fake-engine.ts';
-export default { targets: [{ name: 'fake', engine: createFakeEngine({ storage: true }).engine, app: FAKE_APP }], workers: 2, retries: 0 };`,
+export default { targets: [{ name: 'fake', engine: createFakeEngine({ storage: true }).engine, app: FAKE_APP }], output: '.e2e', workers: 2, retries: 0 };`,
       'tests/a.e2e.ts': `import { test } from 'e2e'; test('A', async () => {});`,
       'tests/b.e2e.ts': `import { test } from 'e2e'; test('B', async () => {});`,
     });
@@ -124,6 +125,7 @@ export default { targets: [{ name: 'fake', engine: createFakeEngine({ storage: t
       'e2e.config.ts': `import { web } from '@e2e-dev/web';
 export default {
   targets: [{ name: 'web', engine: web(), app: { url: ${JSON.stringify(app.url)} } }],
+  output: '.e2e',
   workers: 1, retries: 0, timeout: 30000,
 };`,
       'tests/auth.e2e.ts': `import { test } from 'e2e';
@@ -161,7 +163,7 @@ test('B', { session: 'two' }, async () => {});`,
   it('只导入提交的测试文件，不导入其余测试', async () => {
     const fixture = createProject({
       'e2e.config.ts': `import { createFakeEngine, FAKE_APP } from '../../helpers/fake-engine.ts';
-export default { targets: [{ name: 'fake', engine: createFakeEngine({ storage: true }).engine, app: FAKE_APP }], workers: 1, retries: 0 };`,
+export default { targets: [{ name: 'fake', engine: createFakeEngine({ storage: true }).engine, app: FAKE_APP }], output: '.e2e', workers: 1, retries: 0 };`,
       'tests/a.e2e.ts': `import { test } from 'e2e'; test('A', async () => {});`,
       'tests/other.e2e.ts': `import { writeFileSync } from 'node:fs';
 writeFileSync(new URL('../imported-other', import.meta.url), 'yes');
@@ -187,7 +189,7 @@ test('other', async () => {});`,
   it('提交文件中的显式跳过测试也进入报告', async () => {
     const fixture = createProject({
       'e2e.config.ts': `import { createFakeEngine, FAKE_APP } from '../../helpers/fake-engine.ts';
-export default { targets: [{ name: 'fake', engine: createFakeEngine({ storage: true }).engine, app: FAKE_APP }], workers: 1, retries: 0 };`,
+export default { targets: [{ name: 'fake', engine: createFakeEngine({ storage: true }).engine, app: FAKE_APP }], output: '.e2e', workers: 1, retries: 0 };`,
       'tests/mixed.e2e.ts': `import { test } from 'e2e';
 test('runs', async () => {});
 test.skip('skipped one', async () => {});`,
@@ -214,7 +216,7 @@ test.skip('skipped one', async () => {});`,
   it('尚未提交作业时取消，不产生运行级错误', async () => {
     const fixture = createProject({
       'e2e.config.ts': `import { createFakeEngine, FAKE_APP } from '../../helpers/fake-engine.ts';
-export default { targets: [{ name: 'fake', engine: createFakeEngine({ storage: true }).engine, app: FAKE_APP }], workers: 1, retries: 0 };`,
+export default { targets: [{ name: 'fake', engine: createFakeEngine({ storage: true }).engine, app: FAKE_APP }], output: '.e2e', workers: 1, retries: 0 };`,
       'tests/a.e2e.ts': `import { test } from 'e2e'; test('A', async () => {});`,
     });
     const events: RunEvent[] = [];
