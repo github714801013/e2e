@@ -98,13 +98,13 @@ describe('imageBox', () => {
 
 describe('layoutLabel', () => {
   it('短标签放在框上方，水平居中，底边贴着框顶', () => {
-    const box = { x: 10, y: 100, width: 80, height: 20 };
+    const box = { x: 10, y: 100, width: 120, height: 20 };
     const layout = layoutLabel('1. 标题可见', box, { width: 200, height: 200 }, 1);
     expect(layout.lines).toEqual(['1. 标题可见']);
     expect(layout.y + layout.height).toBe(box.y);
     expect(layout.x).toBeGreaterThanOrEqual(box.x);
     expect(layout.x + layout.width).toBeLessThanOrEqual(box.x + box.width);
-    expect(layout.fontSize).toBe(14);
+    expect(layout.fontSize).toBe(20);
   });
 
   it('长标签按框宽换行成多行', () => {
@@ -125,6 +125,13 @@ describe('layoutLabel', () => {
     expect(layout.height).toBeLessThanOrEqual(box.height);
   });
 
+  it('上方放不下但框下方放得下时，完整的标签画在框下方', () => {
+    const box = { x: 10, y: 10, width: 140, height: 20 };
+    const layout = layoutLabel('1. 标题可见', box, { width: 200, height: 200 }, 1);
+    expect(layout.lines).toEqual(['1. 标题可见']);
+    expect(layout.y).toBe(box.y + box.height);
+  });
+
   it('标签不越出图像右边界', () => {
     const box = { x: 90, y: 200, width: 10, height: 20 };
     const layout = layoutLabel('1. 验证', box, { width: 100, height: 300 }, 1);
@@ -142,7 +149,7 @@ describe('layoutLabel', () => {
 
   it('按图像缩放放大字号', () => {
     const layout = layoutLabel('1. 验证', { x: 10, y: 100, width: 80, height: 20 }, { width: 400, height: 300 }, 2);
-    expect(layout.fontSize).toBe(28);
+    expect(layout.fontSize).toBe(40);
   });
 
   it('框内没有一行的高度时不画标签', () => {

@@ -9,7 +9,7 @@ import type { ViewportSize } from '../engine/surface.ts';
 import { clipBox, paintBoxes, visiblePart, type ImageBox, type RgbaImage } from './image.ts';
 
 /** 标签字号，按图像缩放换算。 */
-const LABEL_FONT_SIZE = 14;
+const LABEL_FONT_SIZE = 20;
 /** 红框与标签底色。 */
 const ACCENT = [224, 0, 0] as const;
 
@@ -98,10 +98,11 @@ function ellipsize(line: string, maxWidth: number, fontSize: number): string {
   return `${chars.join('')}…`;
 }
 
-/** 按框宽折行、优先画在框上方、放不下则画进框内并在底部截断的标签版式。 */
+/** 按框宽折行，优先画在框上方、放不下时画在框下方或框内，框内仍放不下则在底部截断的标签版式。 */
 export function layoutLabel(text: string, box: ImageBox, image: Size, scale: number): LabelLayout {
   const fontSize = Math.max(1, Math.round(LABEL_FONT_SIZE * scale));
-  const lineHeight = Math.max(fontSize, Math.round(fontSize * 1.25));
+  // 行高与字号一致，框较矮时仍能放下一行完整标签。
+  const lineHeight = fontSize;
   const maxWidth = Math.min(box.width, image.width);
   if (maxWidth <= 0 || box.height <= 0) {
     return { lines: [], x: box.x, y: box.y, width: 0, height: 0, fontSize, lineHeight };
@@ -115,6 +116,9 @@ export function layoutLabel(text: string, box: ImageBox, image: Size, scale: num
   if (box.y >= fullHeight) {
     // 框上方放得下整个标签。
     y = box.y - fullHeight;
+  } else if (image.height - (box.y + box.height) >= fullHeight) {
+    // 框下方放得下整个标签。
+    y = box.y + box.height;
   } else {
     // 画进框内，按框高与图像底边截断。
     const room = Math.min(box.height, image.height - box.y);
@@ -164,7 +168,7 @@ export function annotationHtml(png: Uint8Array, image: Size, annotations: readon
 html,body{margin:0;padding:0;background:#fff;overflow:hidden}
 #shot{position:absolute;left:0;top:0;display:block}
 .box{position:absolute;box-sizing:border-box;border-style:solid;border-color:#e00000}
-.tag{position:absolute;box-sizing:border-box;background:#e00000;color:#fff;overflow:hidden;white-space:pre;font-family:-apple-system,"Segoe UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC","Noto Sans SC",sans-serif}
+.tag{position:absolute;box-sizing:border-box;background:#e00000;color:#fff;font-weight:700;overflow:hidden;white-space:pre;font-family:-apple-system,"Segoe UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC","Noto Sans SC",sans-serif}
 .line{text-align:center}
 </style></head>
 <body>
